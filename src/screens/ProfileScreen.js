@@ -17,6 +17,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import Animated, { FadeInDown, ZoomIn } from 'react-native-reanimated';
 import { useFocusEffect } from '@react-navigation/native';
 import * as ImagePicker from 'expo-image-picker';
+import * as FileSystem from 'expo-file-system/legacy';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useTheme } from '../context/ThemeContext';
 import { useAuth } from '../context/AuthContext';
@@ -24,11 +25,11 @@ import { SPACING, TYPOGRAPHY, BORDER_RADIUS, SHADOWS, moderateScale, GRADIENTS, 
 import {
     User, Mail, Shield, Sun, Camera, MoreVertical,
     ChevronRight, Activity, Clock,
-    Lock, Info, MapPin, Edit3, Check, X, AlertTriangle, CheckCircle // Updated imports
+    Lock, Info, MapPin, Edit3, Check, X, AlertTriangle, CheckCircle, BarChart2 // Updated imports
 } from 'lucide-react-native';
 import { getUsername, updateUsername } from '../utils/auth';
 import { getUserSettings, getManualUV, setManualUV } from '../utils/storage';
-import { fetchUserData, saveUserToFirestore, getSessionStats } from '../services/firestore';
+import { fetchUserData, saveUserToFirestore, getSessionStats, fetchSessions } from '../services/firestore';
 import { uploadProfileImage } from '../services/storage';
 import { auth } from '../config/firebase';
 import MenuDrawer from '../components/MenuDrawer';
@@ -67,7 +68,9 @@ export default function ProfileScreen({ navigation }) {
     const [uvInputValue, setUVInputValue] = useState('');
     const [vitDInputValue, setVitDInputValue] = useState(''); // New
     const [pendingImage, setPendingImage] = useState(null); // Image selected but not yet uploaded
+    const [pendingBase64, setPendingBase64] = useState(null); // Base64 data for upload
     const [isUploading, setIsUploading] = useState(false);
+    const [isImagePreviewVisible, setIsImagePreviewVisible] = useState(false);
 
     useFocusEffect(
         useCallback(() => {
@@ -112,7 +115,25 @@ export default function ProfileScreen({ navigation }) {
 
                 // 2. Stats Calculation from Firestore
                 const sessionStats = await getSessionStats(uid);
-                setStats(sessionStats);
+
+                // 3. Calculate Today's Minutes (Client-side from fetchSessions for now)
+                // ideally getSessionStats should return this, but let's do it here to be safe and quick
+                const sessions = await fetchSessions(uid);
+                const today = new Date();
+                const todayString = today.toDateString(); // "Mon Jan 01 2024"
+
+                const todayMins = sessions.reduce((sum, s) => {
+                    const sDate = new Date(s.date).toDateString();
+                    if (sDate === todayString) {
+                        return sum + (s.duration || s.exposureTime || 0);
+                    }
+                    return sum;
+                }, 0);
+
+                setStats({
+                    ...sessionStats,
+                    todayMinutes: todayMins
+                });
 
             } else {
                 // Fallback to local
@@ -161,14 +182,16 @@ export default function ProfileScreen({ navigation }) {
         try {
             const result = await ImagePicker.launchImageLibraryAsync({
                 mediaTypes: ImagePicker.MediaTypeOptions.Images,
-                allowsEditing: false, // Crop is OPTIONAL - user can edit if they want
+                allowsEditing: false, // Crop is OPTIONAL
                 aspect: [1, 1],
                 quality: 0.7,
+                base64: true, // Request Base64 data for robust upload
             });
 
             if (!result.canceled && result.assets && result.assets[0]) {
-                // Store pending image and show confirmation modal
+                // Store pending image URI for preview and Base64 for upload
                 setPendingImage(result.assets[0].uri);
+                setPendingBase64(result.assets[0].base64);
                 setIsPhotoModalVisible(true);
             }
         } catch (error) {
@@ -178,7 +201,7 @@ export default function ProfileScreen({ navigation }) {
     };
 
     /**
-     * Step 2a: Confirm and upload image to Firebase Storage
+     * Step 2a: Confirm and save image locally
      */
     const confirmUpload = async () => {
         if (!pendingImage) return;
@@ -186,34 +209,44 @@ export default function ProfileScreen({ navigation }) {
         try {
             setIsUploading(true);
 
+            // Generate a persistent local path
+            const filename = pendingImage.split('/').pop();
+            const newPath = FileSystem.documentDirectory + filename;
+
+            // Copy image to document directory (persistent)
+            await FileSystem.copyAsync({
+                from: pendingImage,
+                to: newPath
+            });
+
+            console.log('Saved locally to:', newPath);
+
             if (auth.currentUser) {
                 const uid = auth.currentUser.uid;
 
-                // Upload to Firebase Storage and get URL
-                const downloadURL = await uploadProfileImage(uid, pendingImage);
+                // Update Firestore with the LOCAL URI (only valid on this device)
+                // This satisfies "local storage" request while keeping the user model consistent
+                await saveUserToFirestore(uid, { profileImageUrl: newPath });
 
-                if (downloadURL) {
-                    // Update Firestore
-                    await saveUserToFirestore(uid, { profileImageUrl: downloadURL });
+                // Update local state immediately
+                setProfileImageState(newPath);
 
-                    // Update local state immediately
-                    setProfileImageState(downloadURL);
-
-                    Alert.alert('Success', 'Profile photo updated!');
-                } else {
-                    Alert.alert('Upload Failed', 'Could not upload image to cloud.');
-                }
+                Alert.alert('Success', 'Profile photo updated locally!');
             } else {
-                Alert.alert('Error', 'You must be logged in to update profile photo.');
+                // For meaningful local-only usage
+                setProfileImageState(newPath);
+                Alert.alert('Success', 'Profile photo updated (Local Only)!');
             }
 
             setIsPhotoModalVisible(false);
             setPendingImage(null);
+            setPendingBase64(null);
         } catch (error) {
-            console.error('Upload error:', error);
-            Alert.alert('Error', 'Failed to upload photo.');
+            console.error('Local save error:', error);
+            Alert.alert('Error', 'Failed to save photo locally.');
             setIsPhotoModalVisible(false);
             setPendingImage(null);
+            setPendingBase64(null);
         } finally {
             setIsUploading(false);
         }
@@ -224,6 +257,7 @@ export default function ProfileScreen({ navigation }) {
      */
     const cancelUpload = () => {
         setPendingImage(null);
+        setPendingBase64(null);
         setIsPhotoModalVisible(false);
     };
 
@@ -339,8 +373,9 @@ export default function ProfileScreen({ navigation }) {
                 </View>
 
                 <Animated.View entering={FadeInDown.duration(500)} style={styles.profileSection}>
-                    <TouchableOpacity onPress={pickImage} activeOpacity={0.8}>
-                        <View style={styles.avatarContainer}>
+
+                    <View style={styles.avatarContainer}>
+                        <TouchableOpacity onPress={() => setIsImagePreviewVisible(true)} activeOpacity={0.9}>
                             {profileImage ? (
                                 <Image source={{ uri: profileImage }} style={styles.avatar} />
                             ) : (
@@ -350,11 +385,17 @@ export default function ProfileScreen({ navigation }) {
                                     </Text>
                                 </View>
                             )}
-                            <View style={styles.editBadge}>
-                                <Camera size={12} color="#FFF" />
-                            </View>
-                        </View>
-                    </TouchableOpacity>
+                        </TouchableOpacity>
+
+                        <TouchableOpacity
+                            style={styles.editBadge}
+                            onPress={pickImage}
+                            activeOpacity={0.8}
+                            hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+                        >
+                            <Camera size={14} color="#FFF" />
+                        </TouchableOpacity>
+                    </View>
 
                     <View style={styles.userInfo}>
                         <Text style={styles.userName}>{username}</Text>
@@ -372,28 +413,21 @@ export default function ProfileScreen({ navigation }) {
                     </View>
                 </Animated.View>
 
-                {/* 2. STATS CARD */}
+                {/* 2. STATS CARD - SIGNIFICANT METRICS */}
                 <Animated.View entering={ZoomIn.delay(200)} style={styles.card}>
                     <View style={styles.statsRow}>
                         <StatItem
-                            label="Sessions"
-                            value={stats.totalSessions}
+                            label="Vit D Status"
+                            value={stats.vitDStatus || 'Low'}
                             icon={Activity}
-                            color="#4CAF50" // Green
+                            color={stats.vitDStatus === 'Optimal' ? '#4CAF50' : (stats.vitDStatus === 'Good' ? '#8BC34A' : '#EF5350')}
                         />
                         <View style={styles.dividerV} />
                         <StatItem
-                            label="Minutes"
-                            value={stats.totalMinutes}
-                            icon={Clock}
-                            color="#FF9800" // Orange
-                        />
-                        <View style={styles.dividerV} />
-                        <StatItem
-                            label="Day Streak"
-                            value={stats.currentStreak}
-                            icon={Sun}
-                            color="#F44336" // Red
+                            label="Perfect Days"
+                            value={stats.perfectDays || 0}
+                            icon={CheckCircle}
+                            color="#FFA726" // Orange
                         />
                     </View>
                 </Animated.View>
@@ -660,6 +694,40 @@ export default function ProfileScreen({ navigation }) {
                     </View>
                 </View>
             </Modal>
+
+            {/* Full Screen Image Preview Modal */}
+            <Modal visible={isImagePreviewVisible} transparent={true} animationType="fade">
+                <View style={[styles.modalOverlay, { backgroundColor: 'rgba(0,0,0,0.9)' }]}>
+                    <TouchableOpacity
+                        style={{ position: 'absolute', top: 50, right: 20, zIndex: 10, padding: 10 }}
+                        onPress={() => setIsImagePreviewVisible(false)}
+                    >
+                        <X size={30} color="#FFF" />
+                    </TouchableOpacity>
+
+                    <View style={{ width: '100%', height: '80%', justifyContent: 'center', alignItems: 'center' }}>
+                        {profileImage ? (
+                            <Image
+                                source={{ uri: profileImage }}
+                                style={{ width: '100%', height: '100%', resizeMode: 'contain' }}
+                            />
+                        ) : (
+                            <View style={{
+                                width: 200,
+                                height: 200,
+                                borderRadius: 100,
+                                backgroundColor: colors.primary,
+                                justifyContent: 'center',
+                                alignItems: 'center'
+                            }}>
+                                <Text style={{ fontSize: 80, color: '#FFF', fontWeight: 'bold' }}>
+                                    {username.charAt(0).toUpperCase()}
+                                </Text>
+                            </View>
+                        )}
+                    </View>
+                </View>
+            </Modal>
         </SafeAreaView>
     );
 }
@@ -838,6 +906,7 @@ const getStyles = (colors, isDark) => StyleSheet.create({
         flex: 1,
         backgroundColor: 'rgba(0,0,0,0.5)',
         justifyContent: 'center',
+        alignItems: 'center',
         padding: SPACING.lg,
     },
     modalContent: {
@@ -845,6 +914,8 @@ const getStyles = (colors, isDark) => StyleSheet.create({
         padding: SPACING.lg,
         borderRadius: BORDER_RADIUS.xl,
         ...SHADOWS.medium,
+        width: '90%',
+        maxWidth: 340,
     },
     modalTitle: {
         ...TYPOGRAPHY.heading,

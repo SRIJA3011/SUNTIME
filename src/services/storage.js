@@ -1,17 +1,17 @@
 import { storage } from '../config/firebase';
-import { ref, uploadBytes, getDownloadURL } from 'firebase/storage';
+import { ref, uploadString, getDownloadURL } from 'firebase/storage';
 
 /**
  * Upload profile image to Firebase Storage
- * Uses XMLHttpRequest for robust Blob creation on React Native
+ * Uses Base64 string for robust upload on Expo/Android
  * 
  * @param {string} uid - User ID
- * @param {string} uri - Local file URI
+ * @param {string} base64Image - Base64 encoded image string
  * @returns {Promise<string|null>} Download URL of the uploaded image
  */
-export const uploadProfileImage = async (uid, uri) => {
+export const uploadProfileImage = async (uid, base64Image) => {
     try {
-        if (!uid || !uri) return null;
+        if (!uid || !base64Image) return null;
         if (!storage) {
             console.error('Firebase Storage not initialized');
             return null;
@@ -19,40 +19,20 @@ export const uploadProfileImage = async (uid, uri) => {
 
         console.log(`[Storage] Starting upload for user: ${uid}`);
 
-        // 1. Create Blob using XMLHttpRequest (Most reliable for RN)
-        const blob = await new Promise((resolve, reject) => {
-            const xhr = new XMLHttpRequest();
-            xhr.onload = function () {
-                resolve(xhr.response);
-            };
-            xhr.onerror = function (e) {
-                console.log('[Storage] XHR Error:', e);
-                reject(new TypeError('Network request failed'));
-            };
-            xhr.responseType = 'blob';
-            xhr.open('GET', uri, true);
-            xhr.send(null);
-        });
-
-        // 2. Create a reference
-        // Path: profileImages/{uid}/profile.jpg (Requested format)
+        // 1. Create a reference
         const filename = `profileImages/${uid}/profile.jpg`;
         const storageRef = ref(storage, filename);
 
-        // 3. Upload
-        const result = await uploadBytes(storageRef, blob);
+        // 2. Upload using uploadString (Base64)
+        // Data URL format: "data:image/jpeg;base64,..."
+        // If the base64 string doesn't have the prefix, we might need to add it or use 'base64' format.
+        // ImagePicker with base64:true returns just the data.
+        const result = await uploadString(storageRef, base64Image, 'base64');
         console.log('[Storage] Upload success:', result.metadata.fullPath);
 
-        // 4. Get URL
+        // 3. Get URL
         const downloadURL = await getDownloadURL(storageRef);
         console.log('[Storage] Download URL:', downloadURL);
-
-        // Cleanup blob
-        try {
-            blob.close();
-        } catch (e) {
-            // Ignore clean up errors
-        }
 
         return downloadURL;
 

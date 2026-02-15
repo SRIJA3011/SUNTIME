@@ -1,11 +1,14 @@
 import React, { useState, useEffect } from 'react';
-import { AppState, View } from 'react-native';
+import { AppState, View, Text, StyleSheet } from 'react-native';
 import { NavigationContainer, useNavigationContainerRef } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { useTheme } from '../context/ThemeContext';
 import { useAuth } from '../context/AuthContext';
-import { isAppLockEnabled } from '../utils/auth';
+import { isAppLockEnabled, authenticateWithBiometric } from '../utils/auth';
 import LoadingScreen from '../components/LoadingScreen';
+import StandardButton from '../components/common/StandardButton';
+import { Lock } from 'lucide-react-native';
+import { COLORS, SPACING, TYPOGRAPHY } from '../constants/theme';
 
 // Unified Auth Screen
 import AuthScreen from '../screens/AuthScreen';
@@ -30,9 +33,10 @@ const Stack = createNativeStackNavigator();
 
 export default function AppNavigator() {
     const { colors, isDark } = useTheme();
-    const { user, initializing, isAuthenticated, userProfile } = useAuth();
+    const { user, initializing, isAuthenticated, userProfile, signOut } = useAuth();
     const [loading, setLoading] = useState(true);
     const [initialRoute, setInitialRoute] = useState('Auth');
+    const [isLocked, setIsLocked] = useState(false);
     const navigationRef = useNavigationContainerRef();
 
     // App Lock Listener
@@ -46,6 +50,7 @@ export default function AppNavigator() {
         // When user logs out (isAuthenticated becomes false), reset to Auth
         if (!initializing && !isAuthenticated && navigationRef.isReady()) {
             setInitialRoute('Auth');
+            setIsLocked(false); // Unlock if logged out
             navigationRef.reset({
                 index: 0,
                 routes: [{ name: 'Auth' }],
@@ -57,22 +62,24 @@ export default function AppNavigator() {
         const subscription = AppState.addEventListener('change', async (nextAppState) => {
             if (nextAppState === 'background' || nextAppState === 'inactive') {
                 lastBackgroundTime.current = Date.now();
+                // Optional: Instant lock on background? 
+                // Usually allow short grace period in 'active' check below
             } else if (nextAppState === 'active') {
                 const now = Date.now();
                 const timeInBackground = now - lastBackgroundTime.current;
 
-                // Grace period of 5 seconds (to allow Share/Permissions dialogs)
+                // Grace period of 5 seconds
                 if (timeInBackground < 5000) {
                     return;
                 }
 
-                const locked = await isAppLockEnabled();
-                if (locked && navigationRef.isReady() && !isAuthenticated) {
-                    // Navigate to Auth screen only if not authenticated
-                    navigationRef.reset({
-                        index: 0,
-                        routes: [{ name: 'Auth' }],
-                    });
+                if (isAuthenticated) {
+                    const lockEnabled = await isAppLockEnabled();
+                    if (lockEnabled) {
+                        setIsLocked(true);
+                        // Optional: Auto-trigger auth?
+                        // authenticate();
+                    }
                 }
             }
         });
@@ -84,28 +91,21 @@ export default function AppNavigator() {
 
     const checkAppState = async () => {
         try {
-            if (isAuthenticated && user) {
-                // User is logged in via Firebase
-                // Check setupCompleted from Firestore profile
-                // This is the SINGLE SOURCE OF TRUTH
+            // Check Lock Status on App Launch
+            const lockEnabled = await isAppLockEnabled();
+            if (lockEnabled && isAuthenticated) {
+                setIsLocked(true);
+            }
 
+            if (isAuthenticated && user) {
                 const setupDone = userProfile?.setupCompleted === true;
 
-                console.log('📱 Auth State Check:', {
-                    userId: user.uid,
-                    hasProfile: !!userProfile,
-                    setupCompleted: setupDone
-                });
-
                 if (setupDone) {
-                    // Setup is complete - go directly to main app
                     setInitialRoute('MainTabs');
                 } else {
-                    // Setup not complete - show setup flow
                     setInitialRoute('SetupStep1');
                 }
             } else {
-                // Not authenticated - go to Auth
                 setInitialRoute('Auth');
             }
         } catch (error) {
@@ -113,6 +113,13 @@ export default function AppNavigator() {
             setInitialRoute('Auth');
         } finally {
             setLoading(false);
+        }
+    };
+
+    const authenticate = async () => {
+        const success = await authenticateWithBiometric();
+        if (success) {
+            setIsLocked(false);
         }
     };
 
@@ -131,6 +138,36 @@ export default function AppNavigator() {
 
     if (loading || initializing) {
         return <LoadingScreen message="Starting Suntime..." />;
+    }
+
+    // LOCK SCREEN OVERLAY
+    if (isLocked) {
+        return (
+            <View style={[styles.lockContainer, { backgroundColor: colors.background }]}>
+                <View style={styles.lockContent}>
+                    <View style={[styles.lockIconContainer, { backgroundColor: colors.cardBackground }]}>
+                        <Lock size={64} color={colors.primary} />
+                    </View>
+                    <Text style={[styles.lockTitle, { color: colors.text }]}>Suntime is Locked</Text>
+                    <Text style={[styles.lockSubtitle, { color: colors.textSecondary }]}>
+                        Unlock to access your data
+                    </Text>
+
+                    <StandardButton
+                        title="Unlock"
+                        onPress={authenticate}
+                        style={{ width: 200, marginBottom: SPACING.lg }}
+                    />
+
+                    <StandardButton
+                        title="Logout"
+                        onPress={() => { signOut(); setIsLocked(false); }}
+                        variant="ghost"
+                        style={{ width: 200 }}
+                    />
+                </View>
+            </View>
+        );
     }
 
     return (
@@ -230,3 +267,38 @@ export default function AppNavigator() {
         </View>
     );
 }
+
+const styles = StyleSheet.create({
+    lockContainer: {
+        flex: 1,
+        justifyContent: 'center',
+        alignItems: 'center',
+    },
+    lockContent: {
+        alignItems: 'center',
+        width: '100%',
+        padding: SPACING.xl,
+    },
+    lockIconContainer: {
+        width: 120,
+        height: 120,
+        borderRadius: 60,
+        justifyContent: 'center',
+        alignItems: 'center',
+        marginBottom: SPACING.xl,
+        shadowColor: "#000",
+        shadowOffset: { width: 0, height: 4 },
+        shadowOpacity: 0.1,
+        shadowRadius: 10,
+        elevation: 5,
+    },
+    lockTitle: {
+        fontSize: 24,
+        fontWeight: 'bold',
+        marginBottom: SPACING.xs,
+    },
+    lockSubtitle: {
+        fontSize: 16,
+        marginBottom: SPACING.xxl,
+    },
+});

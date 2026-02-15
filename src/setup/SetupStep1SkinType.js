@@ -105,7 +105,7 @@ export default function SetupStep1SkinType({ navigation }) {
                         <View style={styles.progressBar}>
                             <View style={[styles.progressFill, { width: '25%' }]} />
                         </View>
-                        <Text style={styles.progressText}>Step 1 of 4</Text>
+                        <Text style={styles.progressText}>Step 1 of 5</Text>
                     </View>
 
                     {/* Header */}
@@ -180,7 +180,7 @@ export default function SetupStep1SkinType({ navigation }) {
                     <View style={styles.progressBar}>
                         <View style={[styles.progressFill, { width: '25%' }]} />
                     </View>
-                    <Text style={styles.progressText}>Step 1 of 4</Text>
+                    <Text style={styles.progressText}>Step 1 of 5</Text>
                 </View>
 
                 {/* Header */}

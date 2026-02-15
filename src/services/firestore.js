@@ -558,11 +558,48 @@ export const getSessionStats = async (uid) => {
         });
         const averagePerDay = uniqueDays.size > 0 ? Math.round(totalMinutes / uniqueDays.size) : 0;
 
+        // Calculate Perfect Days (Days with score 40-100)
+        let perfectDays = 0;
+        const dailyScores = {};
+
+        sessions.forEach(s => {
+            const dateKey = new Date(s.date).toDateString();
+            if (!dailyScores[dateKey]) dailyScores[dateKey] = 0;
+            // Use exposureScore if available, else approximate
+            const score = s.exposureScore !== undefined ? s.exposureScore : 0;
+            dailyScores[dateKey] += score;
+        });
+
+        Object.values(dailyScores).forEach(totalScore => {
+            if (totalScore >= 40 && totalScore <= 100) {
+                perfectDays++;
+            }
+        });
+
+        // Calculate Vitamin D Status (Based on last 7 days avg)
+        const last7DaysScores = [];
+        const now = new Date();
+        for (let i = 0; i < 7; i++) {
+            const d = new Date(now);
+            d.setDate(d.getDate() - i);
+            const dKey = d.toDateString();
+            last7DaysScores.push(dailyScores[dKey] || 0);
+        }
+
+        const avg7DayScore = last7DaysScores.reduce((a, b) => a + b, 0) / 7;
+        let vitDStatus = 'Low';
+        if (avg7DayScore >= 80) vitDStatus = 'Optimal';
+        else if (avg7DayScore >= 40) vitDStatus = 'Good';
+        else if (avg7DayScore > 10) vitDStatus = 'Fair';
+
         return {
             totalSessions,
             totalMinutes,
             currentStreak: streak,
-            averagePerDay
+            averagePerDay,
+            perfectDays,
+            vitDStatus,
+            avg7DayScore
         };
     } catch (error) {
         console.error('Error calculating session stats:', error);
@@ -570,7 +607,10 @@ export const getSessionStats = async (uid) => {
             totalSessions: 0,
             totalMinutes: 0,
             currentStreak: 0,
-            averagePerDay: 0
+            averagePerDay: 0,
+            perfectDays: 0,
+            vitDStatus: 'Low',
+            avg7DayScore: 0
         };
     }
 };

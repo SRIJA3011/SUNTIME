@@ -127,19 +127,19 @@ export default function TabNavigator() {
                 }}
             />
             <Tab.Screen
-                name="Activities"
-                component={LearnScreen} // Renamed Learn to Activities/Plans
-                options={{
-                    tabBarLabel: 'Learn',
-                    tabBarIcon: ({ color, size, strokeWidth }) => <Activity color={color} size={size} strokeWidth={strokeWidth} />,
-                }}
-            />
-            <Tab.Screen
                 name="Progress"
                 component={ProgressScreen}
                 options={{
                     tabBarLabel: 'Stats',
                     tabBarIcon: ({ color, size, strokeWidth }) => <TrendingUp color={color} size={size} strokeWidth={strokeWidth} />,
+                }}
+            />
+            <Tab.Screen
+                name="Activities"
+                component={LearnScreen} // Renamed Learn to Activities/Plans
+                options={{
+                    tabBarLabel: 'Learn',
+                    tabBarIcon: ({ color, size, strokeWidth }) => <Activity color={color} size={size} strokeWidth={strokeWidth} />,
                 }}
             />
 

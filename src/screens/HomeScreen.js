@@ -47,7 +47,9 @@ import {
     setActiveTimer,
     clearActiveTimer
 } from '../utils/storage';
-import { calculateSafeTime, getUVCategory } from '../utils/sunLogic';
+import { calculateSafeTime, getUVCategory, calculateExposureScore } from '../utils/sunLogic';
+import { getVitDMinutesNeeded, getVitDRemaining } from '../utils/vitaminDCalculator';
+
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import StandardButton from '../components/common/StandardButton';
 import SessionCompleteOverlay from '../components/SessionCompleteOverlay';
@@ -106,18 +108,64 @@ export default function HomeScreen({ navigation }) {
 
     // Daily Limit State
     const [isDailyLimitReached, setIsDailyLimitReached] = useState(false);
+    const [hourlyUV, setHourlyUV] = useState([]);
+    const [vitDInfo, setVitDInfo] = useState(null);
 
-    // Check Daily Limit
+    // Check Daily Limit based on Exposure Score
     useFocusEffect(
         useCallback(() => {
-            const checkLimit = async () => {
-                if (auth.currentUser) {
-                    const { allowed } = await checkDailySessionLimit(auth.currentUser.uid);
-                    setIsDailyLimitReached(!allowed);
+            const checkDailyScore = async () => {
+                if (!auth.currentUser) return;
+                try {
+                    const logs = await fetchSessions(auth.currentUser.uid);
+                    if (!logs) return;
+
+                    const now = new Date();
+                    const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+
+                    const todaySessions = logs.filter(log => {
+                        const logDate = new Date(log.date);
+                        const logDay = new Date(logDate.getFullYear(), logDate.getMonth(), logDate.getDate());
+                        return logDay.getTime() === today.getTime();
+                    });
+
+                    let totalScore = 0;
+                    let todayMins = 0;
+
+                    todaySessions.forEach(log => {
+                        todayMins += (log.exposureTime || log.duration || 0);
+                        if (log.exposureScore !== undefined) {
+                            totalScore += log.exposureScore;
+                        } else {
+                            const scoreData = calculateExposureScore(
+                                log.uvIndex || 0,
+                                log.exposureTime || log.duration || 0,
+                                log.skinType || skinType,
+                                false,
+                                false
+                            );
+                            totalScore += scoreData.score;
+                        }
+                    });
+
+                    if (Math.round(totalScore) >= 100) {
+                        setIsDailyLimitReached(true);
+                    } else {
+                        setIsDailyLimitReached(false);
+                    }
+
+                    // Vitamin D Optimizer
+                    if (uvIndex != null) {
+                        const vitDNeeded = getVitDMinutesNeeded(uvIndex, skinType);
+                        const vitDRemain = getVitDRemaining(vitDNeeded.minutesNeeded, todayMins);
+                        setVitDInfo({ ...vitDNeeded, ...vitDRemain });
+                    }
+                } catch (error) {
+                    console.error("Error checking daily limit:", error);
                 }
             };
-            checkLimit();
-        }, [])
+            checkDailyScore();
+        }, [skinType]) // Re-check if skinType changes, though usually static per session
     );
 
     // Animation values
@@ -170,10 +218,10 @@ export default function HomeScreen({ navigation }) {
         return 'Cloudy'; // Default
     };
 
-    // Fetch UV + Weather + City
+    // Fetch UV + Weather + City + Hourly UV
     const fetchWeatherAndUV = async (latitude, longitude) => {
         try {
-            const url = `https://api.open-meteo.com/v1/forecast?latitude=${latitude}&longitude=${longitude}&current=uv_index,temperature_2m,weather_code,wind_speed_10m,relative_humidity_2m&timezone=auto`;
+            const url = `https://api.open-meteo.com/v1/forecast?latitude=${latitude}&longitude=${longitude}&current=uv_index,temperature_2m,weather_code,wind_speed_10m,relative_humidity_2m&hourly=uv_index&daily=precipitation_probability_max&timezone=auto`;
             const response = await fetch(url);
             const data = await response.json();
 
@@ -188,13 +236,23 @@ export default function HomeScreen({ navigation }) {
             }
 
             if (data.current) {
+                // Process hourly UV for today
+                let hourlyData = [];
+                if (data.hourly?.uv_index && data.hourly?.time) {
+                    hourlyData = data.hourly.time
+                        .map((t, i) => ({ hour: new Date(t).getHours(), uv: data.hourly.uv_index[i] }))
+                        .filter(h => h.hour >= 6 && h.hour <= 20)
+                        .slice(0, 15);
+                }
                 return {
                     uv: data.current.uv_index,
                     temp: data.current.temperature_2m,
                     code: data.current.weather_code,
                     windSpeed: data.current.wind_speed_10m,
                     humidity: data.current.relative_humidity_2m,
-                    city: cityName
+                    rainChance: data.daily?.precipitation_probability_max?.[0] || 0,
+                    city: cityName,
+                    hourlyUV: hourlyData,
                 };
             }
             return null;
@@ -365,11 +423,15 @@ export default function HomeScreen({ navigation }) {
 
             if (weather) {
                 setUvIndex(weather.uv);
+                if (weather.hourlyUV) setHourlyUV(weather.hourlyUV);
                 setWeatherData({
                     city: weather.city,
                     temperature: weather.temp,
                     condition: getWeatherCondition(weather.code),
-                    uvIndex: weather.uv
+                    uvIndex: weather.uv,
+                    windSpeed: weather.windSpeed,
+                    humidity: weather.humidity,
+                    rainChance: weather.rainChance
                 });
             } else {
                 if (Platform.OS === 'android') ToastAndroid.show('Could not fetch data.', ToastAndroid.LONG);
@@ -530,6 +592,56 @@ export default function HomeScreen({ navigation }) {
                     </View>
                 </View>
 
+                {/* 3.5 Hourly UV Forecast */}
+                {hourlyUV.length > 0 && (
+                    <View style={styles.hourlyContainer}>
+                        <Text style={styles.hourlyTitle}>TODAY'S UV FORECAST</Text>
+                        <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+                            {hourlyUV.map((h, i) => {
+                                const isNow = h.hour === new Date().getHours();
+                                return (
+                                    <View key={i} style={[
+                                        styles.hourlyBlock,
+                                        isNow && { borderColor: '#FF6D00', borderWidth: 2 },
+                                    ]}>
+                                        <Text style={styles.hourlyHour}>
+                                            {h.hour > 12 ? `${h.hour - 12}PM` : h.hour === 12 ? '12PM' : `${h.hour}AM`}
+                                        </Text>
+                                        <View style={[
+                                            styles.hourlyDot,
+                                            { backgroundColor: getScaleColor(Math.round(h.uv)) }
+                                        ]}>
+                                            <Text style={styles.hourlyUVText}>{h.uv.toFixed(0)}</Text>
+                                        </View>
+                                        {isNow && <Text style={{ fontSize: 8, color: '#FF6D00', fontWeight: 'bold' }}>NOW</Text>}
+                                    </View>
+                                );
+                            })}
+                        </ScrollView>
+                    </View>
+                )}
+
+                {/* 3.6 Best Time to Go Out */}
+                {hourlyUV.length > 0 && (() => {
+                    const nowHour = new Date().getHours();
+                    const futureHours = hourlyUV.filter(h => h.hour >= nowHour && h.uv >= 2 && h.uv <= 6);
+                    const bestH = futureHours.length > 0
+                        ? futureHours.reduce((a, b) => Math.abs(a.uv - 4) < Math.abs(b.uv - 4) ? a : b)
+                        : null;
+                    if (!bestH) return null;
+                    const fmtH = bestH.hour > 12 ? `${bestH.hour - 12}:00 PM` : bestH.hour === 12 ? '12:00 PM' : `${bestH.hour}:00 AM`;
+                    return (
+                        <View style={styles.bestTimeCard}>
+                            <Text style={{ fontSize: 20, marginRight: 10 }}>🎯</Text>
+                            <View style={{ flex: 1 }}>
+                                <Text style={styles.bestTimeTitle}>Best Time to Go Out</Text>
+                                <Text style={styles.bestTimeValue}>{fmtH} · UV {bestH.uv.toFixed(1)}</Text>
+                            </View>
+                            <Text style={{ fontSize: 10, color: '#66BB6A', fontWeight: '600' }}>Optimal for Vit D</Text>
+                        </View>
+                    );
+                })()}
+
                 {/* 4. UV Index Card */}
                 <View style={styles.uvIndexCard}>
                     <Text style={styles.uvIndexLabel}>UV INDEX</Text>
@@ -552,7 +664,7 @@ export default function HomeScreen({ navigation }) {
                         {!isActive ? (
                             <TouchableOpacity style={styles.timerButton} onPress={startTimer}>
                                 <Text style={styles.timerButtonText}>
-                                    {isDailyLimitReached ? 'Daily Limit Reached' : hasStarted ? 'Resume' : 'Start Timer'}
+                                    {isDailyLimitReached ? 'Daily Limit Reached (100%)' : hasStarted ? 'Resume' : 'Start Timer'}
                                 </Text>
                             </TouchableOpacity>
                         ) : (
@@ -594,6 +706,35 @@ export default function HomeScreen({ navigation }) {
                         Your safe sun exposure time: <Text style={{ fontWeight: 'bold', color: '#E65100' }}>{safeMinutes} minutes</Text>
                     </Text>
                 </View>
+
+                {/* 7.5 Vitamin D Optimizer */}
+                {vitDInfo && vitDInfo.canProduce !== false && (
+                    <View style={styles.vitDCard}>
+                        <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 8 }}>
+                            <Text style={{ fontSize: 22, marginRight: 8 }}>💊</Text>
+                            <Text style={styles.vitDTitle}>Vitamin D Optimizer</Text>
+                        </View>
+                        <View style={styles.vitDProgressBg}>
+                            <View style={[
+                                styles.vitDProgressFill,
+                                { width: `${vitDInfo.percentComplete || 0}%` }
+                            ]} />
+                        </View>
+                        <Text style={styles.vitDMessage}>{vitDInfo.message}</Text>
+                        <Text style={styles.vitDSubtext}>
+                            Goal: ~{vitDInfo.dailyGoalIU} IU · {vitDInfo.note}
+                        </Text>
+                    </View>
+                )}
+                {vitDInfo && !vitDInfo.canProduce && (
+                    <View style={[styles.vitDCard, { opacity: 0.7 }]}>
+                        <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 4 }}>
+                            <Text style={{ fontSize: 22, marginRight: 8 }}>🌙</Text>
+                            <Text style={styles.vitDTitle}>Vitamin D</Text>
+                        </View>
+                        <Text style={styles.vitDSubtext}>{vitDInfo.note}</Text>
+                    </View>
+                )}
 
                 {/* 8. Risk Level Guide */}
                 <View style={styles.riskGuideCard}>
@@ -850,7 +991,7 @@ const getStyles = (colors, isDark) => StyleSheet.create({
         fontWeight: 'bold',
     },
     disclaimerBanner: {
-        backgroundColor: '#1E3A8A', // Keep blue
+        backgroundColor: '#1E3A8A',
         borderRadius: 12,
         padding: 16,
         alignItems: 'center',
@@ -860,5 +1001,108 @@ const getStyles = (colors, isDark) => StyleSheet.create({
         color: '#FFFFFF',
         fontSize: 12,
         opacity: 0.9,
+    },
+    // Hourly UV Forecast
+    hourlyContainer: {
+        marginBottom: SPACING.lg,
+    },
+    hourlyTitle: {
+        fontSize: 12,
+        fontWeight: '600',
+        color: colors.textSecondary,
+        marginBottom: 10,
+        letterSpacing: 1,
+        textTransform: 'uppercase',
+    },
+    hourlyBlock: {
+        alignItems: 'center',
+        marginRight: 8,
+        paddingVertical: 8,
+        paddingHorizontal: 6,
+        borderRadius: 12,
+        backgroundColor: isDark ? colors.cardBackground : '#FFFFFF',
+        minWidth: 48,
+        borderWidth: 1,
+        borderColor: isDark ? colors.border : '#E0E0E0',
+    },
+    hourlyHour: {
+        fontSize: 10,
+        fontWeight: '600',
+        color: colors.textSecondary,
+        marginBottom: 6,
+    },
+    hourlyDot: {
+        width: 28,
+        height: 28,
+        borderRadius: 14,
+        alignItems: 'center',
+        justifyContent: 'center',
+    },
+    hourlyUVText: {
+        fontSize: 11,
+        fontWeight: 'bold',
+        color: '#FFF',
+    },
+    // Vitamin D Optimizer
+    vitDCard: {
+        backgroundColor: isDark ? colors.cardBackground : '#FFFFFF',
+        borderRadius: 16,
+        padding: 16,
+        marginBottom: SPACING.lg,
+        ...SHADOWS.small,
+        borderWidth: isDark ? 1 : 0,
+        borderColor: isDark ? colors.border : 'transparent',
+    },
+    vitDTitle: {
+        fontSize: 16,
+        fontWeight: 'bold',
+        color: colors.text,
+    },
+    vitDProgressBg: {
+        height: 8,
+        backgroundColor: isDark ? '#333' : '#E0E0E0',
+        borderRadius: 4,
+        marginBottom: 10,
+        overflow: 'hidden',
+    },
+    vitDProgressFill: {
+        height: 8,
+        backgroundColor: '#4CAF50',
+        borderRadius: 4,
+    },
+    vitDMessage: {
+        fontSize: 14,
+        fontWeight: '600',
+        color: '#FF6D00',
+        marginBottom: 4,
+    },
+    vitDSubtext: {
+        fontSize: 11,
+        color: colors.textSecondary,
+    },
+    // Best Time Card
+    bestTimeCard: {
+        backgroundColor: isDark ? colors.cardBackground : '#FFFFFF',
+        borderRadius: 12,
+        padding: 14,
+        marginBottom: SPACING.lg,
+        flexDirection: 'row',
+        alignItems: 'center',
+        ...SHADOWS.small,
+        borderWidth: isDark ? 1 : 0,
+        borderColor: isDark ? colors.border : 'transparent',
+        borderLeftWidth: 4,
+        borderLeftColor: '#66BB6A',
+    },
+    bestTimeTitle: {
+        fontSize: 12,
+        fontWeight: '600',
+        color: colors.textSecondary,
+        marginBottom: 2,
+    },
+    bestTimeValue: {
+        fontSize: 16,
+        fontWeight: 'bold',
+        color: colors.text,
     },
 });

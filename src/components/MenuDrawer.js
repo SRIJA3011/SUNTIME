@@ -27,7 +27,8 @@ import {
     Settings,
     Info,
     Lock,
-    HelpCircle
+    HelpCircle,
+    Calendar
 } from 'lucide-react-native';
 import { useTheme } from '../context/ThemeContext';
 import { useAuth } from '../context/AuthContext';
@@ -165,6 +166,13 @@ export default function MenuDrawer({
                         <ScrollView contentContainerStyle={dynamicStyles.menuContent}>
                             <Text style={dynamicStyles.sectionTitle}>Menu</Text>
 
+                            <MenuItem
+                                icon={Calendar}
+                                label="History"
+                                colors={colors}
+                                menuStyles={dynamicStyles}
+                                onPress={() => { onClose(); navigation.navigate('History'); }}
+                            />
                             <MenuItem
                                 icon={HelpCircle}
                                 label="FAQ"

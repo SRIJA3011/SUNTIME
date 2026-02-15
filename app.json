@@ -61,11 +61,11 @@
         }
       ]
     ],
+    "owner": "prabaltalukdar07",
     "extra": {
       "eas": {
-        "projectId": "5811c752-2c9b-4594-973d-81424ee503f8"
+        "projectId": "5bd1030f-2ab8-46c4-9eaf-14d8706fc0e7"
       }
-    },
-    "owner": "hackathon03"
+    }
   }
 }

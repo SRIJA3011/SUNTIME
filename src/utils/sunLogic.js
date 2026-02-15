@@ -5,31 +5,31 @@
 
 /**
  * Get base time in minutes based on UV Index
- * Represents time for Skin Type I to burn without protection
+ * Scientific approximation: Time to Burn (Type 1) = 67 minutes / UV Index (Conservative)
+ * We use 110 / UV as a baseline for "Safe Exposure" before erythema sets in for the general population baseline.
+ * Source: UV Index units are roughly 25mW/m2.
  */
 const getBaseTime = (uvIndex) => {
-    if (uvIndex < 1) return 120;
-    if (uvIndex <= 2) return 60;
-    if (uvIndex <= 4) return 45;
-    if (uvIndex <= 6) return 30;
-    if (uvIndex <= 8) return 15; // Very High
-    if (uvIndex <= 10) return 10;
-    return 5; // Extreme
+    if (uvIndex <= 0) return 120; // safe
+    // Research-based approximation:
+    // UV 1 = ~110 mins
+    // UV 5 = ~22 mins
+    // UV 10 = ~11 mins
+    return 110 / uvIndex;
 };
 
 /**
  * Get skin type multiplier (Fitzpatrick Scale)
- * Estimates relative time to burn compared to Type I
- * Type VI is naturally much more protected (~10-15x), but we cap at 8x for safety margin.
+ * Based on Minimal Erythema Dose (MED) relative to Type I
  */
 const getSkinMultiplier = (skinType) => {
     const multipliers = {
-        1: 1.0,  // Type I - Very Fair (Baseline)
-        2: 1.5,  // Type II
-        3: 2.0,  // Type III
-        4: 3.0,  // Type IV
-        5: 5.0,  // Type V
-        6: 8.0,  // Type VI
+        1: 1.0,  // Type I (Baseline)
+        2: 1.2,  // Type II
+        3: 1.6,  // Type III
+        4: 2.0,  // Type IV
+        5: 3.2,  // Type V
+        6: 6.0,  // Type VI
     };
     return multipliers[skinType] || 1.0;
 };
@@ -40,7 +40,8 @@ const getSkinMultiplier = (skinType) => {
 const getProtectionFactor = (isCloudy, hasSunscreen) => {
     let factor = 1.0;
     if (isCloudy) factor *= 1.5;      // Clouds extend safe time (~50% longer)
-    if (hasSunscreen) factor *= 10.0; // SPF (Assume imperfect application, so 10x not 30x/50x)
+    if (hasSunscreen) factor *= 7.0;  // Real-world SPF effectiveness (Average application of SPF 15-30)
+
     // IMPORTANT: In "Safe Time" calc, we MULTIPLY base time by this factor.
     // In "Exposure Dose" calc, we DIVIDE actual time by this factor.
     return factor;
@@ -54,11 +55,12 @@ export const calculateSafeTime = (uvIndex, skinType, isCloudy = false, hasSunscr
     const skinMultiplier = getSkinMultiplier(skinType);
     const protectionFactor = getProtectionFactor(isCloudy, hasSunscreen);
 
-    // Formula: BaseTime * SkinType * Protection
-    // Example: UV 6 (Base 30m) * Type 3 (2x) * No SPF = 60 mins
+    // Formula: (110 / UV) * SkinType * Protection
     const safeTime = baseTime * skinMultiplier * protectionFactor;
 
-    // Hard Cap at 300 minutes (5 hours) to prevent "infinity" or unsafe duration encouragement
+    // Hard Cap at 300 minutes (5 hours)
+    // Allows differentiation between skin types while preventing unsafe "all day" recommendations.
+    // Max safe single session.
     const clampedTime = Math.max(2, Math.min(300, Math.round(safeTime)));
 
     return clampedTime;
@@ -120,12 +122,12 @@ export const calculateExposureScore = (uvIndex, durationMinutes, skinType, isClo
     let status = 'Low';
     let recommendation = 'Get more sunlight';
 
-    if (normalizedScore > 120) {
+    if (normalizedScore > 100) {
         status = 'Excessive';
-        recommendation = 'Reduce exposure immediately';
+        recommendation = 'STOP. You have exceeded safe limits.';
     } else if (normalizedScore > 80) {
         status = 'High';
-        recommendation = 'Seek shade soon';
+        recommendation = 'Approaching limit. Seek shade soon.';
     } else if (normalizedScore >= 40) {
         status = 'Optimal';
         recommendation = 'Maintain this routine';

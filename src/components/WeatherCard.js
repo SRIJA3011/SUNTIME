@@ -1,6 +1,6 @@
 import React from 'react';
 import { View, Text, StyleSheet } from 'react-native';
-import { Cloud, MapPin, Sun, Thermometer } from 'lucide-react-native';
+import { Cloud, MapPin, Sun, Thermometer, CloudRain } from 'lucide-react-native';
 import { useTheme } from '../context/ThemeContext';
 import { COLORS, TYPOGRAPHY, SPACING, BORDER_RADIUS, SHADOWS, GLASS, moderateScale } from '../constants/theme';
 
@@ -16,7 +16,7 @@ export default function WeatherCard({ weatherData, loading }) {
         );
     }
 
-    const { city, temperature, condition, uvIndex, windSpeed, humidity } = weatherData;
+    const { city, temperature, condition, uvIndex, windSpeed, humidity, rainChance } = weatherData;
 
     return (
         <View style={dynamicStyles.container}>
@@ -36,29 +36,33 @@ export default function WeatherCard({ weatherData, loading }) {
                 </View>
             </View>
 
-            <View style={dynamicStyles.divider} />
-
-            {/* Extended Stats (Wind, Humidity, UV) */}
+            {/* Extended Stats (Wind, Humidity, Rain) */}
             <View style={dynamicStyles.statsRow}>
                 {/* Wind */}
                 <View style={dynamicStyles.statItem}>
-                    <Cloud size={16} color={colors.textSecondary} style={{ marginRight: 6 }} />
-                    <Text style={dynamicStyles.statText}>{windSpeed ? `${Math.round(windSpeed)} km/h` : '--'}</Text>
+                    <View style={dynamicStyles.statValueContainer}>
+                        <Cloud size={16} color={colors.textSecondary} />
+                        <Text style={dynamicStyles.statText}>{windSpeed !== undefined ? `${Math.round(windSpeed)} km/h` : '--'}</Text>
+                    </View>
                     <Text style={dynamicStyles.statLabel}>Wind</Text>
                 </View>
 
                 {/* Humidity */}
-                <View style={[dynamicStyles.statItem, dynamicStyles.borderLeft]}>
-                    <Thermometer size={16} color={colors.textSecondary} style={{ marginRight: 6 }} />
-                    <Text style={dynamicStyles.statText}>{humidity ? `${Math.round(humidity)}%` : '--'}</Text>
-                    <Text style={dynamicStyles.statLabel}>Hum</Text>
+                <View style={dynamicStyles.statItem}>
+                    <View style={dynamicStyles.statValueContainer}>
+                        <Thermometer size={16} color={colors.textSecondary} />
+                        <Text style={dynamicStyles.statText}>{humidity !== undefined ? `${Math.round(humidity)}%` : '--'}</Text>
+                    </View>
+                    <Text style={dynamicStyles.statLabel}>Humidity</Text>
                 </View>
 
-                {/* UV (Keep for completeness, though main UI has a big card) */}
-                <View style={[dynamicStyles.statItem, dynamicStyles.borderLeft]}>
-                    <Sun size={16} color={colors.primary} style={{ marginRight: 6 }} />
-                    <Text style={dynamicStyles.statText}>{Math.round(uvIndex)}</Text>
-                    <Text style={dynamicStyles.statLabel}>UV</Text>
+                {/* Rain Probability */}
+                <View style={dynamicStyles.statItem}>
+                    <View style={dynamicStyles.statValueContainer}>
+                        <CloudRain size={16} color={colors.textSecondary} />
+                        <Text style={dynamicStyles.statText}>{rainChance !== undefined ? `${rainChance}%` : '0%'}</Text>
+                    </View>
+                    <Text style={dynamicStyles.statLabel}>Rain</Text>
                 </View>
             </View>
         </View>
@@ -115,40 +119,40 @@ const getStyles = (colors, isDark) => StyleSheet.create({
         ...TYPOGRAPHY.caption,
         color: colors.textSecondary,
     },
-    divider: {
-        height: 1,
-        backgroundColor: colors.border,
-        marginVertical: SPACING.sm,
-        opacity: 0.5
-    },
     statsRow: {
         flexDirection: 'row',
         alignItems: 'center',
+        justifyContent: 'space-between',
+        marginTop: 12, // More space from top section
+        paddingTop: 12,
+        borderTopWidth: 1,
+        borderTopColor: colors.border,
     },
     statItem: {
+        flex: 1, // Equal width
+        alignItems: 'center',
+        justifyContent: 'center',
+    },
+    statValueContainer: {
         flexDirection: 'row',
         alignItems: 'center',
+        marginBottom: 4
     },
     statText: {
         ...TYPOGRAPHY.caption,
         fontWeight: '700',
         color: colors.text,
-        marginRight: 4
+        marginLeft: 6
     },
     statLabel: {
         ...TYPOGRAPHY.small,
         color: colors.textSecondary,
+        fontSize: 10
     },
-    // Rename row to topRow for clarity/match
     topRow: {
         flexDirection: 'row',
         justifyContent: 'space-between',
         alignItems: 'center',
-    },
-    borderLeft: {
-        borderLeftWidth: 1,
-        borderLeftColor: colors.border,
-        paddingLeft: 12,
-        marginLeft: 12
+        marginBottom: 8
     }
 });

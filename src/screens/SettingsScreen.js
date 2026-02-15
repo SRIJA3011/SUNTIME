@@ -198,7 +198,7 @@ export default function SettingsScreen({ navigation }) {
 
     const handleToggleAppLock = async () => {
         if (!appLockEnabled) {
-            if (!isRegistered) {
+            if (!user) {
                 Alert.alert('Setup Required', 'You need to create an account first.', [
                     { text: 'Cancel', style: 'cancel' },
                     { text: 'Create Account', onPress: async () => { await setAppLockEnabled(true); navigation.reset({ index: 0, routes: [{ name: 'Auth' }] }); } }

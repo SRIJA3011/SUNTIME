@@ -16,7 +16,7 @@ import Animated, { FadeInDown } from 'react-native-reanimated';
 import { useTheme } from '../context/ThemeContext';
 import { SPACING, TYPOGRAPHY, BORDER_RADIUS, SHADOWS, moderateScale, GRADIENTS, GLASS } from '../constants/theme';
 import { LinearGradient } from 'expo-linear-gradient';
-import { Sun, AlertTriangle, BarChart2, Users, Shield, Cloud, CheckCircle, Microscope, Landmark, GraduationCap, Search, X, ArrowLeft, BookOpen, ExternalLink } from 'lucide-react-native';
+import { Sun, AlertTriangle, BarChart2, Users, Shield, Cloud, CheckCircle, Microscope, Landmark, GraduationCap, Search, X, ArrowLeft, BookOpen, ExternalLink, TrendingUp } from 'lucide-react-native';
 
 const IconMap = {
     '1': Sun,
@@ -29,7 +29,8 @@ const IconMap = {
     '8': Microscope,
     '9': Landmark,
     '10': GraduationCap,
-    '11': BookOpen
+    '11': BookOpen,
+    '12': TrendingUp
 };
 
 // Comprehensive educational content
@@ -149,6 +150,26 @@ TYPE VI - Dark Brown/Black
 • D Production: Slowest (needs 3-5x more sun than Type I)
 
 Important: ALL skin types can develop skin cancer - darker skin just has more natural protection`
+    },
+    {
+        id: 12,
+        title: 'Understanding Your Exposure Score',
+        content: `What is the Exposure Score?
+It is a real-time tracking of your daily UV dose percentage.
+• 0%: No exposure
+• 100%: You have reached your safe biological limit for the day (Erythemal Dose).
+
+The Zones:
+• Low (0-40): Safe zone. Good for Vitamin D maintenance.
+• Optimal (40-80): The "Sweet Spot". You've likely maximized Vitamin D production without burning.
+• High (80-100): Caution. You are approaching your daily limit.
+• Excessive (100+): STOP. You have exceeded the safe limit. Skin damage is occurring.
+
+Why is 100% the hard limit?
+This score is calculated based on your specific Skin Type and the current UV Index. 100% represents the threshold where your skin starts to sustain cellular damage (sunburn), even if it's not visible yet.
+
+Does the 300-minute cap matter?
+The app caps individual sessions to encourage breaks/re-application. But the Score tracks your CUMULATIVE exposure across all sessions today. 100% Score is the ultimate daily safety stop.`
     },
     {
         id: 5,

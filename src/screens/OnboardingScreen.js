@@ -95,7 +95,7 @@ export default function OnboardingScreen({ navigation, route }) {
                     entering={FadeInDown.delay(200)}
                     style={styles.header}
                 >
-                    <Sun color={colors.primary} size={moderateScale(72)} style={{ marginBottom: SPACING.lg }} />
+                    <Sun color={colors.primary} size={moderateScale(32)} style={{ marginBottom: SPACING.sm }} />
                     <Text style={styles.title}>Welcome to Suntime</Text>
                     <Text style={styles.subtitle}>
                         Calculate safe sun exposure to maximize Vitamin D without burning
@@ -112,7 +112,7 @@ export default function OnboardingScreen({ navigation, route }) {
                     {SKIN_TYPES.map((type, index) => (
                         <View
                             key={type}
-                            style={{ marginBottom: 10 }}
+                            style={{ marginBottom: 6 }}
                         >
                             <TouchableOpacity
                                 style={[
@@ -166,14 +166,14 @@ const getStyles = (colors) => StyleSheet.create({
         backgroundColor: colors.background,
     },
     scrollContent: {
-        padding: SPACING.lg,
+        padding: SPACING.md,
         paddingBottom: SPACING.xxl * 2, // Added extra padding for scrolling
         flexGrow: 1,
     },
     header: {
         alignItems: 'center',
-        marginBottom: SPACING.lg, // Reduced from xxl
-        paddingTop: SPACING.md,   // Reduced from lg
+        marginBottom: SPACING.md,
+        paddingTop: SPACING.sm,
     },
     title: {
         ...TYPOGRAPHY.title,
@@ -186,10 +186,10 @@ const getStyles = (colors) => StyleSheet.create({
         textAlign: 'center',
         color: colors.textSecondary,
         paddingHorizontal: SPACING.lg,
-        lineHeight: 24,
+        lineHeight: 20,
     },
     section: {
-        marginBottom: SPACING.xl,
+        marginBottom: SPACING.lg,
     },
     sectionTitle: {
         ...TYPOGRAPHY.heading,
@@ -198,14 +198,14 @@ const getStyles = (colors) => StyleSheet.create({
     },
     sectionSubtitle: {
         ...TYPOGRAPHY.caption,
-        marginBottom: SPACING.lg,
+        marginBottom: SPACING.md,
         color: colors.textSecondary,
     },
     skinTypeCard: {
         backgroundColor: colors.cardBackground, // Dynamic color
         borderRadius: BORDER_RADIUS.lg,
-        padding: SPACING.md, // Reduced from lg
-        marginBottom: 8,     // Reduced from md (which is ~16)
+        padding: SPACING.sm + 2,
+        marginBottom: 6,
         borderWidth: 2,
         borderColor: colors.border, // Dynamic color
         ...SHADOWS.small,
@@ -219,11 +219,11 @@ const getStyles = (colors) => StyleSheet.create({
     skinTypeHeader: {
         flexDirection: 'row',
         alignItems: 'center',
-        marginBottom: SPACING.sm,
+        marginBottom: SPACING.xs,
     },
     skinTypeIndicator: {
-        width: moderateScale(28), // Ensure visibility
-        height: moderateScale(28),
+        width: moderateScale(18),
+        height: moderateScale(18),
         borderRadius: BORDER_RADIUS.full,
         marginRight: SPACING.md,
         borderWidth: 2,
@@ -236,19 +236,19 @@ const getStyles = (colors) => StyleSheet.create({
         color: colors.text, // Dynamic color
     },
     checkmark: {
-        fontSize: 28,
+        fontSize: 18,
         color: colors.primary,
     },
     skinTypeDescription: {
         ...TYPOGRAPHY.caption,
-        marginLeft: 44, // Adjusted for alignment
-        lineHeight: 20,
+        marginLeft: 38,
+        lineHeight: 16,
         color: colors.textSecondary,
     },
     continueButton: {
         backgroundColor: colors.primary,
         borderRadius: BORDER_RADIUS.lg,
-        padding: SPACING.md + 4, // Bigger touch area
+        padding: SPACING.md,
         alignItems: 'center',
         marginTop: SPACING.md, // Reduced from xl
         marginBottom: SPACING.md, // Reduced from xl
@@ -263,6 +263,6 @@ const getStyles = (colors) => StyleSheet.create({
         ...TYPOGRAPHY.subheading,
         color: colors.white,
         fontWeight: 'bold',
-        fontSize: moderateScale(18),
+        fontSize: moderateScale(16),
     },
 });

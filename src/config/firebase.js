@@ -1,7 +1,7 @@
 // Firebase Configuration for SUNTIME App
 import { initializeApp } from 'firebase/app';
 import { initializeAuth, getReactNativePersistence } from 'firebase/auth';
-import { getFirestore } from 'firebase/firestore';
+import { getFirestore, initializeFirestore } from 'firebase/firestore';
 import { getStorage } from 'firebase/storage';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
@@ -22,23 +22,36 @@ let auth;
 let db;
 let storage;
 
+import { getApps, getApp } from 'firebase/app';
+import { getAuth } from 'firebase/auth';
+
 try {
-    app = initializeApp(firebaseConfig);
+    if (getApps().length === 0) {
+        app = initializeApp(firebaseConfig);
 
-    // Initialize Auth with AsyncStorage persistence for React Native
-    auth = initializeAuth(app, {
-        persistence: getReactNativePersistence(AsyncStorage)
-    });
+        // Initialize Auth with persistence
+        auth = initializeAuth(app, {
+            persistence: getReactNativePersistence(AsyncStorage)
+        });
 
-    // Initialize Firestore
-    db = getFirestore(app);
+        // Initialize Firestore with long polling
+        db = initializeFirestore(app, {
+            experimentalForceLongPolling: true,
+        });
+    } else {
+        app = getApp();
+        auth = getAuth(app);
+        db = getFirestore(app);
+    }
 
-    // Initialize Storage
+    // Initialize Storage (safe to call multiple times or try/catch)
     try {
         storage = getStorage(app);
     } catch (e) {
-        console.warn('Storage initialization failed (likely already initialized):', e);
-        storage = getStorage(app); // Retry or existing
+        // If it fails, it might be because it's already initialized or config issue
+        // We can try to get the existing instance if possible, but getStorage usually returns the instance
+        // console.warn('Storage init warning:', e);
+        storage = getStorage(app);
     }
 
 } catch (error) {

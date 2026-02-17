@@ -110,7 +110,7 @@ export default function SetupStep5Disclaimer({ navigation }) {
                     entering={FadeInDown}
                     style={styles.header}
                 >
-                    <AlertTriangle color={colors.primary} size={moderateScale(64)} style={{ marginBottom: SPACING.md }} />
+                    <AlertTriangle color={colors.primary} size={moderateScale(40)} style={{ marginBottom: SPACING.md }} />
                     <Text style={styles.title}>Important Health Notice</Text>
                 </Animated.View>
 
@@ -225,7 +225,7 @@ const getStyles = (colors, isDark) => StyleSheet.create({
         marginBottom: SPACING.xl,
     },
     emoji: {
-        fontSize: moderateScale(64),
+        fontSize: moderateScale(40),
         marginBottom: SPACING.md,
     },
     title: {
@@ -236,8 +236,8 @@ const getStyles = (colors, isDark) => StyleSheet.create({
     disclaimerCard: {
         backgroundColor: colors.cardBackground,
         borderRadius: BORDER_RADIUS.xl,
-        padding: SPACING.xl,
-        marginBottom: SPACING.xl,
+        padding: SPACING.md,
+        marginBottom: SPACING.lg,
         borderWidth: 2,
         borderColor: colors.border,
         ...SHADOWS.medium,
@@ -245,12 +245,12 @@ const getStyles = (colors, isDark) => StyleSheet.create({
     },
     disclaimerTitle: {
         ...TYPOGRAPHY.heading,
-        marginBottom: SPACING.lg,
+        marginBottom: SPACING.md,
         textAlign: 'center',
         color: colors.primary,
     },
     disclaimerSection: {
-        marginBottom: SPACING.lg,
+        marginBottom: SPACING.md,
     },
     disclaimerHeading: {
         ...TYPOGRAPHY.subheading,
@@ -268,14 +268,14 @@ const getStyles = (colors, isDark) => StyleSheet.create({
         alignItems: 'center',
         backgroundColor: colors.cardBackground,
         borderRadius: BORDER_RADIUS.lg,
-        padding: SPACING.lg,
-        marginBottom: SPACING.lg,
+        padding: SPACING.md,
+        marginBottom: SPACING.md,
         ...SHADOWS.small,
         ...(isDark ? GLASS.dark : GLASS.default),
     },
     checkbox: {
-        width: moderateScale(28),
-        height: moderateScale(28),
+        width: moderateScale(24),
+        height: moderateScale(24),
         borderRadius: BORDER_RADIUS.sm,
         borderWidth: 2,
         borderColor: colors.primary,

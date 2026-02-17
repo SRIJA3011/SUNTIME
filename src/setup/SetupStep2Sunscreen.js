@@ -23,16 +23,22 @@ export default function SetupStep2Sunscreen({ navigation }) {
     const { user } = useAuth();
     const styles = React.useMemo(() => getStyles(colors, isDark), [colors, isDark]);
     const [useSunscreen, setUseSunscreen] = useState(null);
+    const [spfLevel, setSpfLevel] = useState(null);
 
     const handleContinue = async () => {
         if (useSunscreen === null) {
             Alert.alert('Selection Required', 'Please select your typical sunscreen usage.');
             return;
         }
+        if (useSunscreen === true && spfLevel === null) {
+            Alert.alert('SPF Required', 'Please select your sunscreen SPF level.');
+            return;
+        }
 
         try {
             const prefs = {
                 sunscreen: useSunscreen,
+                spfLevel: useSunscreen ? spfLevel : 0,
                 cloudy: false,
                 uvPreference: 'gps'
             };
@@ -80,7 +86,7 @@ export default function SetupStep2Sunscreen({ navigation }) {
                     entering={FadeInDown}
                     style={styles.header}
                 >
-                    <Shield color={colors.primary} size={moderateScale(64)} style={{ marginBottom: SPACING.md }} />
+                    <Shield color={colors.primary} size={moderateScale(40)} style={{ marginBottom: SPACING.md }} />
                     <Text style={styles.title}>Sunscreen Usage</Text>
                     <Text style={styles.subtitle}>
                         Do you typically use sunscreen when going outside? This sets your default preference.
@@ -112,13 +118,49 @@ export default function SetupStep2Sunscreen({ navigation }) {
                         </TouchableOpacity>
                     </Animated.View>
 
+                    {/* SPF Level Picker — shown when Yes */}
+                    {useSunscreen === true && (
+                        <Animated.View entering={FadeInDown}>
+                            <Text style={styles.spfTitle}>Select your SPF level</Text>
+                            <View style={styles.spfRow}>
+                                {[
+                                    { value: 15, label: 'SPF 15', effective: '~3.9×' },
+                                    { value: 30, label: 'SPF 30', effective: '~5.5×' },
+                                    { value: 50, label: 'SPF 50', effective: '~7.1×' },
+                                    { value: 100, label: 'SPF 50+', effective: '~10×' },
+                                ].map(item => (
+                                    <TouchableOpacity
+                                        key={item.value}
+                                        style={[
+                                            styles.spfChip,
+                                            spfLevel === item.value && styles.spfChipActive,
+                                        ]}
+                                        onPress={() => setSpfLevel(item.value)}
+                                    >
+                                        <Text style={[
+                                            styles.spfChipText,
+                                            spfLevel === item.value && styles.spfChipTextActive
+                                        ]}>{item.label}</Text>
+                                        <Text style={[
+                                            styles.spfEffective,
+                                            spfLevel === item.value && { color: colors.primary }
+                                        ]}>{item.effective}</Text>
+                                    </TouchableOpacity>
+                                ))}
+                            </View>
+                            <Text style={styles.spfNote}>
+                                Multiplier based on real-world application (Beer-Lambert Law)
+                            </Text>
+                        </Animated.View>
+                    )}
+
                     <Animated.View entering={FadeInDown}>
                         <TouchableOpacity
                             style={[
                                 styles.optionCard,
                                 useSunscreen === false && styles.optionCardSelected,
                             ]}
-                            onPress={() => setUseSunscreen(false)}
+                            onPress={() => { setUseSunscreen(false); setSpfLevel(null); }}
                         >
                             <View style={styles.optionContent}>
                                 <Sun color={colors.primary} size={moderateScale(32)} style={{ marginRight: SPACING.md }} />
@@ -147,7 +189,7 @@ export default function SetupStep2Sunscreen({ navigation }) {
                 <StandardButton
                     title="Continue"
                     onPress={handleContinue}
-                    disabled={useSunscreen === null}
+                    disabled={useSunscreen === null || (useSunscreen === true && spfLevel === null)}
                 />
             </ScrollView>
         </SafeAreaView>
@@ -187,7 +229,7 @@ const getStyles = (colors, isDark) => StyleSheet.create({
         marginBottom: SPACING.xl,
     },
     emoji: {
-        fontSize: moderateScale(64),
+        fontSize: moderateScale(40),
         marginBottom: SPACING.md,
     },
     title: {
@@ -209,8 +251,8 @@ const getStyles = (colors, isDark) => StyleSheet.create({
     optionCard: {
         backgroundColor: colors.cardBackground,
         borderRadius: BORDER_RADIUS.lg,
-        padding: SPACING.lg,
-        marginBottom: SPACING.md,
+        padding: SPACING.md,
+        marginBottom: SPACING.sm,
         borderWidth: 2,
         borderColor: colors.border,
         flexDirection: 'row',
@@ -230,7 +272,7 @@ const getStyles = (colors, isDark) => StyleSheet.create({
         flex: 1,
     },
     optionEmoji: {
-        fontSize: moderateScale(32),
+        fontSize: moderateScale(24),
         marginRight: SPACING.md,
     },
     optionText: {
@@ -247,7 +289,7 @@ const getStyles = (colors, isDark) => StyleSheet.create({
         color: colors.textSecondary,
     },
     checkmark: {
-        fontSize: moderateScale(28),
+        fontSize: moderateScale(22),
         color: colors.primary,
     },
     infoCard: {
@@ -285,5 +327,54 @@ const getStyles = (colors, isDark) => StyleSheet.create({
         left: SPACING.lg,
         zIndex: 10,
         padding: SPACING.sm,
+    },
+    // SPF Picker styles
+    spfTitle: {
+        ...TYPOGRAPHY.subheading,
+        color: colors.text,
+        fontWeight: '600',
+        marginTop: SPACING.md,
+        marginBottom: SPACING.sm,
+        textAlign: 'center',
+    },
+    spfRow: {
+        flexDirection: 'row',
+        gap: 8,
+        marginBottom: SPACING.xs,
+    },
+    spfChip: {
+        flex: 1,
+        backgroundColor: colors.cardBackground,
+        borderRadius: BORDER_RADIUS.md,
+        paddingVertical: SPACING.sm,
+        alignItems: 'center',
+        borderWidth: 2,
+        borderColor: colors.border,
+        ...SHADOWS.small,
+    },
+    spfChipActive: {
+        borderColor: colors.primary,
+        backgroundColor: isDark ? '#2A1A00' : '#FFF3E0',
+    },
+    spfChipText: {
+        fontSize: 13,
+        fontWeight: '700',
+        color: colors.text,
+    },
+    spfChipTextActive: {
+        color: colors.primary,
+    },
+    spfEffective: {
+        fontSize: 10,
+        color: colors.textSecondary,
+        marginTop: 2,
+    },
+    spfNote: {
+        fontSize: 10,
+        color: colors.textSecondary,
+        textAlign: 'center',
+        marginTop: SPACING.xs,
+        marginBottom: SPACING.md,
+        fontStyle: 'italic',
     },
 });

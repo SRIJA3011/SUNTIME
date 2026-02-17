@@ -108,7 +108,7 @@ export default function SetupStep4VitaminD({ navigation }) {
 
                     {/* Header */}
                     <Animated.View entering={FadeInDown} style={styles.header}>
-                        <Activity color={colors.primary} size={moderateScale(64)} style={{ marginBottom: SPACING.md }} />
+                        <Activity color={colors.primary} size={moderateScale(40)} style={{ marginBottom: SPACING.md }} />
                         <Text style={styles.title}>Vitamin D Report</Text>
                         <Text style={styles.subtitle}>
                             Verify your actual levels to fine-tune suggestions

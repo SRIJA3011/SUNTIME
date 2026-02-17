@@ -567,7 +567,7 @@ export default function LearnScreen() {
                             >
                                 {(() => {
                                     const IconComponent = IconMap[section.id.toString()];
-                                    return <IconComponent color={colors.primary} size={moderateScale(24)} style={{ marginRight: SPACING.md }} />;
+                                    return <IconComponent color={colors.primary} size={moderateScale(20)} style={{ marginRight: SPACING.md }} />;
                                 })()}
                                 <Text style={styles.accordionTitle}>{section.title}</Text>
                                 <Text style={styles.accordionArrow}>
@@ -641,7 +641,7 @@ const getStyles = (colors) => StyleSheet.create({
         backgroundColor: colors.background,
     },
     scrollContent: {
-        padding: SPACING.lg,
+        padding: SPACING.md,
         paddingBottom: 120, // Increased to clear navigation bar
     },
     header: {
@@ -660,7 +660,7 @@ const getStyles = (colors) => StyleSheet.create({
     },
     title: {
         ...TYPOGRAPHY.title,
-        fontSize: moderateScale(32),
+        fontSize: moderateScale(22),
         color: colors.text,
         marginTop: SPACING.xs,
     },
@@ -677,7 +677,7 @@ const getStyles = (colors) => StyleSheet.create({
         borderRadius: BORDER_RADIUS.lg,
         paddingHorizontal: SPACING.md,
         paddingVertical: Platform.OS === 'ios' ? SPACING.md : SPACING.sm,
-        marginBottom: SPACING.xl,
+        marginBottom: SPACING.lg,
         ...SHADOWS.small,
         ...(colors.background === '#121212' ? GLASS.dark : GLASS.default),
         borderWidth: 0,
@@ -693,7 +693,7 @@ const getStyles = (colors) => StyleSheet.create({
         padding: 0, // Remove default padding for centered look
     },
     emptySearch: {
-        padding: SPACING.xl,
+        padding: SPACING.lg,
         alignItems: 'center',
     },
     emptySearchText: {
@@ -713,7 +713,7 @@ const getStyles = (colors) => StyleSheet.create({
     accordionHeader: {
         flexDirection: 'row',
         alignItems: 'center',
-        padding: SPACING.lg,
+        padding: SPACING.md,
         backgroundColor: colors.cardBackground,
     },
     accordionHeaderExpanded: {
@@ -722,12 +722,12 @@ const getStyles = (colors) => StyleSheet.create({
         borderBottomColor: colors.border,
     },
     accordionIcon: {
-        fontSize: moderateScale(28),
+        fontSize: moderateScale(22),
         marginRight: SPACING.md,
     },
     accordionTitle: {
         ...TYPOGRAPHY.heading,
-        fontSize: moderateScale(18),
+        fontSize: moderateScale(16),
         flex: 1,
         color: colors.text,
     },
@@ -737,7 +737,7 @@ const getStyles = (colors) => StyleSheet.create({
         fontWeight: 'bold',
     },
     accordionContent: {
-        padding: SPACING.lg,
+        padding: SPACING.md,
         backgroundColor: colors.white,
     },
     accordionText: {
@@ -748,7 +748,7 @@ const getStyles = (colors) => StyleSheet.create({
     disclaimer: {
         backgroundColor: colors.backgroundLight,
         borderRadius: BORDER_RADIUS.md,
-        padding: SPACING.lg,
+        padding: SPACING.md,
         marginTop: SPACING.xl,
         borderLeftWidth: 4,
         borderLeftColor: colors.warning,

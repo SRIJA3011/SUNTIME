@@ -25,7 +25,7 @@ import { SPACING, TYPOGRAPHY, BORDER_RADIUS, SHADOWS, moderateScale, GRADIENTS, 
 import {
     User, Mail, Shield, Sun, Camera, MoreVertical,
     ChevronRight, Activity, Clock,
-    Lock, Info, MapPin, Edit3, Check, X, AlertTriangle, CheckCircle, BarChart2 // Updated imports
+    Lock, Info, MapPin, Edit3, Check, X, AlertTriangle, CheckCircle, BarChart2, Trash2 // Updated imports
 } from 'lucide-react-native';
 import { getUsername, updateUsername } from '../utils/auth';
 import { getUserSettings, getManualUV, setManualUV } from '../utils/storage';
@@ -313,6 +313,36 @@ export default function ProfileScreen({ navigation }) {
         }
     };
 
+    const handleRemoveVitaminD = () => {
+        Alert.alert(
+            "Remove Vitamin D Level",
+            "Are you sure you want to remove your saved Vitamin D level?",
+            [
+                { text: 'Cancel', style: 'cancel' },
+                {
+                    text: 'Remove',
+                    style: 'destructive',
+                    onPress: async () => {
+                        try {
+                            if (auth.currentUser) {
+                                await saveUserToFirestore(auth.currentUser.uid, {
+                                    vitaminDLevel: null,
+                                    vitaminDLastCheck: null
+                                });
+                                setVitaminDLevel(null);
+                                setIsVitDModalVisible(false);
+                                setVitDInputValue('');
+                                Alert.alert("Removed", "Vitamin D level has been cleared.");
+                            }
+                        } catch (e) {
+                            Alert.alert("Error", "Failed to remove Vitamin D level");
+                        }
+                    }
+                }
+            ]
+        );
+    };
+
     const getVitDStatus = (val) => {
         if (!val) return null;
         const num = parseFloat(val);
@@ -453,7 +483,7 @@ export default function ProfileScreen({ navigation }) {
                         icon={Activity}
                         label="Vitamin D Level"
                         value={vitaminDLevel ? `${vitaminDLevel} ng/mL` : 'Not Set'}
-                        onPress={() => setIsVitDModalVisible(true)}
+                        onPress={() => { setVitDInputValue(vitaminDLevel ? String(vitaminDLevel) : ''); setIsVitDModalVisible(true); }}
                     />
                 </Animated.View>
 
@@ -625,6 +655,25 @@ export default function ProfileScreen({ navigation }) {
                                     </View>
                                 ) : null}
 
+                                {vitaminDLevel != null && (
+                                    <TouchableOpacity
+                                        style={{
+                                            flexDirection: 'row',
+                                            alignItems: 'center',
+                                            justifyContent: 'center',
+                                            backgroundColor: '#F4433620',
+                                            paddingVertical: 10,
+                                            paddingHorizontal: 16,
+                                            borderRadius: 12,
+                                            marginBottom: SPACING.md,
+                                        }}
+                                        onPress={handleRemoveVitaminD}
+                                    >
+                                        <Trash2 size={16} color="#F44336" style={{ marginRight: 8 }} />
+                                        <Text style={{ color: '#F44336', fontWeight: '600' }}>Remove Saved Level</Text>
+                                    </TouchableOpacity>
+                                )}
+
                                 <View style={styles.modalButtons}>
                                     <StandardButton
                                         title="Cancel"
@@ -634,7 +683,7 @@ export default function ProfileScreen({ navigation }) {
                                     />
                                     <View style={{ width: 10 }} />
                                     <StandardButton
-                                        title="Save"
+                                        title={vitaminDLevel != null ? "Update" : "Save"}
                                         onPress={handleSaveVitaminD}
                                         style={{ flex: 1 }}
                                     />

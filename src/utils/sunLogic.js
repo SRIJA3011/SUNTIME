@@ -35,32 +35,71 @@ const getSkinMultiplier = (skinType) => {
 };
 
 /**
- * Calculate environment protection factor
+ * Calculate SPF protection multiplier using Beer-Lambert Law
+ * 
+ * SPF Science:
+ * - SPF measures UV transmittance: only 1/SPF of UV reaches skin
+ * - Lab testing uses 2mg/cm² application thickness
+ * - Real-world: people apply ~0.5–1.0 mg/cm² (25–50% of lab amount)
+ * - Beer-Lambert Law: at reduced thickness, effective SPF = labelSPF^(fraction applied)
+ * - At ~50% application: effective SPF ≈ √(label SPF)
+ * 
+ * Sources: Faurschou & Wulf (2007), Diffey (2001), Autier et al. (2007)
+ * 
+ * @param {number} spfLevel - Label SPF value (0=none, 15, 30, 50, 100=50+)
+ * @returns {number} Safe time multiplier (≥ 1.0)
  */
-const getProtectionFactor = (isCloudy, hasSunscreen) => {
+export const calculateSPFProtection = (spfLevel) => {
+    if (!spfLevel || spfLevel <= 0) return 1.0;
+    // Beer-Lambert: effective SPF at 50% application = √(label SPF)
+    // This IS the safe time multiplier — SPF 30 → √30 ≈ 5.5× safe time
+    const effectiveSPF = Math.sqrt(spfLevel);
+    return effectiveSPF;
+};
+
+/**
+ * Calculate clothing coverage factor
+ * Each clothing item reduces effective UV reaching skin
+ * @param {object} clothing - { fullSleeves, longPants, hat }
+ * @returns {number} Factor to multiply safe time by (>= 1.0)
+ */
+export const calculateClothingFactor = (clothing = {}) => {
+    let factor = 1.0;
+    // Full sleeves cover ~40% of body → blocks 40% UV → extends time by ~1.4x
+    if (clothing.fullSleeves) factor *= 1.4;
+    // Long pants cover ~35% of body → blocks 35% UV → extends time by ~1.35x
+    if (clothing.longPants) factor *= 1.35;
+    // Hat shades face/neck (~10% of body) → extends time by ~1.15x
+    if (clothing.hat) factor *= 1.15;
+    return factor;
+};
+
+/**
+ * Calculate environment protection factor
+ * @param {boolean} isCloudy
+ * @param {number} spfLevel - SPF value (0 = none)
+ * @param {object} clothing - { fullSleeves, longPants, hat }
+ */
+const getProtectionFactor = (isCloudy, spfLevel = 0, clothing = {}) => {
     let factor = 1.0;
     if (isCloudy) factor *= 1.5;      // Clouds extend safe time (~50% longer)
-    if (hasSunscreen) factor *= 7.0;  // Real-world SPF effectiveness (Average application of SPF 15-30)
-
-    // IMPORTANT: In "Safe Time" calc, we MULTIPLY base time by this factor.
-    // In "Exposure Dose" calc, we DIVIDE actual time by this factor.
+    factor *= calculateSPFProtection(spfLevel);
+    factor *= calculateClothingFactor(clothing);
     return factor;
 };
 
 /**
  * Calculate safe sun exposure time - MAIN FUNCTION
  */
-export const calculateSafeTime = (uvIndex, skinType, isCloudy = false, hasSunscreen = false) => {
+export const calculateSafeTime = (uvIndex, skinType, isCloudy = false, spfLevel = 0, clothing = {}) => {
     const baseTime = getBaseTime(uvIndex);
     const skinMultiplier = getSkinMultiplier(skinType);
-    const protectionFactor = getProtectionFactor(isCloudy, hasSunscreen);
+    const protectionFactor = getProtectionFactor(isCloudy, spfLevel, clothing);
 
     // Formula: (110 / UV) * SkinType * Protection
     const safeTime = baseTime * skinMultiplier * protectionFactor;
 
     // Hard Cap at 300 minutes (5 hours)
-    // Allows differentiation between skin types while preventing unsafe "all day" recommendations.
-    // Max safe single session.
     const clampedTime = Math.max(2, Math.min(300, Math.round(safeTime)));
 
     return clampedTime;
@@ -97,23 +136,16 @@ export const getUVCategory = (uvIndex) => {
  * Formula: (ActualDose / SafeDose) * 100
  * Score 100 = Reached Safe Limit (Optimal/Max Safe)
  */
-export const calculateExposureScore = (uvIndex, durationMinutes, skinType, isCloudy, hasSunscreen) => {
-    // 1. Calculate Safe Limit (in minutes) for this specific condition
-    // We re-calculate safe time strictly for the user's skin type,
-    // BUT we treat Protection (Sunscreen/Clouds) as reducing the INCOMING dose, 
-    // rather than increasing the user's limit.
-    // Mathematically equivalent:
-    // Limit = Base * Skin
-    // Dose = (UV * Time) / Protection
-    // Score = (Dose / Limit) * 100
+export const calculateExposureScore = (uvIndex, durationMinutes, skinType, isCloudy, spfLevel = 0, clothing = {}) => {
+    // Score = (EffectiveDose / SafeLimit) * 100
+    // Protection reduces incoming dose, not the limit
 
     const baseTimeLimit = getBaseTime(uvIndex) * getSkinMultiplier(skinType);
-    const protectionFactor = getProtectionFactor(isCloudy, hasSunscreen);
+    const protectionFactor = getProtectionFactor(isCloudy, spfLevel, clothing);
 
     // Effective Duration (Reducing effective time if protected)
     const effectiveDuration = durationMinutes / protectionFactor;
 
-    // Score Calculation
     // If EffectiveDuration == BaseTimeLimit, Score = 100.
     const score = (effectiveDuration / baseTimeLimit) * 100;
     const normalizedScore = Math.round(score);

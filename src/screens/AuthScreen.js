@@ -417,9 +417,9 @@ const getStyles = (colors) => StyleSheet.create({
     },
     scrollContent: {
         flexGrow: 1,
-        paddingHorizontal: SPACING.lg,
-        paddingTop: SPACING.lg,
-        paddingBottom: SPACING.lg,
+        paddingHorizontal: SPACING.md,
+        paddingTop: SPACING.md,
+        paddingBottom: SPACING.md,
         justifyContent: 'center',
     },
     content: {
@@ -427,21 +427,21 @@ const getStyles = (colors) => StyleSheet.create({
     },
     header: {
         alignItems: 'center',
-        marginBottom: SPACING.lg,
+        marginBottom: SPACING.md,
     },
     sunContainer: {
         position: 'relative',
         marginBottom: 10,
     },
     sunIcon: {
-        fontSize: moderateScale(60),
+        fontSize: moderateScale(40),
         color: COLORS.white,
         textShadowColor: 'rgba(255, 255, 255, 0.5)',
         textShadowOffset: { width: 0, height: 0 },
         textShadowRadius: 20,
     },
     title: {
-        fontSize: moderateScale(32),
+        fontSize: moderateScale(28),
         fontWeight: 'bold',
         color: COLORS.white,
         marginBottom: 4,
@@ -490,7 +490,7 @@ const getStyles = (colors) => StyleSheet.create({
         ...(colors === '#121212' || colors.background === '#121212' ? GLASS.dark : GLASS.default),
         backgroundColor: colors.cardBackground,
         borderRadius: BORDER_RADIUS.xl,
-        padding: SPACING.lg,
+        padding: SPACING.md,
         ...SHADOWS.large,
         width: '100%',
     },

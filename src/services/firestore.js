@@ -398,20 +398,11 @@ export const saveSessionToFirestore = async (uid, sessionData) => {
         console.log(`[DEBUG] Saving new session for UID: ${uid}`);
 
         // Calculate Normalized Score
-        // We need to estimate isCloudy/hasSunscreen if not passed explicitly.
-        // For now, we will default to false if not in sessionData, or rely on what's passed.
-        // HomeScreen passes: { uvIndex, duration, skinType, date }
-        // It DOES NOT pass isCloudy or hasSunscreen currently in handleTimerComplete!
-        // I should update HomeScreen to pass those first? 
-        // Or I can calculate it here if I trust the user inputs.
-        // The user request says "Store: rawExposure, exposureScore...".
-        // Let's assume sessionData MIGHT have these if I update HomeScreen, 
-        // but if not, we do our best or default.
-        // Wait, I should update HomeScreen to pass them. 
-        // BUT, I can implement the saving logic here now.
+        // Support both new (spfLevel) and legacy (hasSunscreen) data formats
 
         const isCloudy = sessionData.isCloudy || false;
-        const hasSunscreen = sessionData.hasSunscreen || false;
+        const spfLevel = sessionData.spfLevel || (sessionData.hasSunscreen ? 30 : 0);
+        const clothingData = sessionData.clothing || {};
         const duration = sessionData.duration || sessionData.exposureTime || 0;
 
         const scoreData = calculateExposureScore(
@@ -419,7 +410,8 @@ export const saveSessionToFirestore = async (uid, sessionData) => {
             duration,
             sessionData.skinType || 3,
             isCloudy,
-            hasSunscreen
+            spfLevel,
+            clothingData
         );
 
         await addDoc(sessionsRef, {
@@ -429,7 +421,8 @@ export const saveSessionToFirestore = async (uid, sessionData) => {
             uvIndex: sessionData.uvIndex || 0,
             skinType: sessionData.skinType || 3,
             isCloudy,
-            hasSunscreen,
+            spfLevel,
+            clothing: clothingData,
 
             // New Normalized Data
             rawExposure: scoreData.rawExposure,

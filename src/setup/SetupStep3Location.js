@@ -145,7 +145,7 @@ export default function SetupStep3Location({ navigation }) {
                         entering={FadeInDown}
                         style={styles.header}
                     >
-                        <CloudSun color={colors.primary} size={moderateScale(64)} style={{ marginBottom: SPACING.md }} />
+                        <CloudSun color={colors.primary} size={moderateScale(40)} style={{ marginBottom: SPACING.md }} />
                         <Text style={styles.title}>UV Data Source</Text>
                         <Text style={styles.subtitle}>
                             Choose how to get UV Index data
@@ -321,7 +321,7 @@ const getStyles = (colors, isDark) => StyleSheet.create({
         marginBottom: SPACING.xl,
     },
     emoji: {
-        fontSize: moderateScale(64),
+        fontSize: moderateScale(40),
         marginBottom: SPACING.md,
     },
     title: {

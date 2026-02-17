@@ -4,6 +4,32 @@ import { Cloud, MapPin, Sun, Thermometer, CloudRain } from 'lucide-react-native'
 import { useTheme } from '../context/ThemeContext';
 import { COLORS, TYPOGRAPHY, SPACING, BORDER_RADIUS, SHADOWS, GLASS, moderateScale } from '../constants/theme';
 
+/**
+ * Calculate Heat Index using simplified Steadman formula
+ * Source: NWS Heat Index Chart
+ */
+const getHeatIndex = (tempC, humidity) => {
+    if (tempC == null || humidity == null) return null;
+    // Convert to Fahrenheit for NWS formula
+    const T = (tempC * 9 / 5) + 32;
+    const R = humidity;
+    if (T < 80) return tempC; // No significant heat index below 80°F / 27°C
+
+    let HI = -42.379 + 2.04901523 * T + 10.14333127 * R
+        - 0.22475541 * T * R - 0.00683783 * T * T - 0.05481717 * R * R
+        + 0.00122874 * T * T * R + 0.00085282 * T * R * R - 0.00000199 * T * T * R * R;
+
+    // Convert back to Celsius
+    return (HI - 32) * 5 / 9;
+};
+
+const getHeatWarning = (heatIndexC) => {
+    if (heatIndexC == null || heatIndexC < 32) return null;
+    if (heatIndexC >= 54) return { level: 'Extreme Danger', emoji: '🔴', color: '#D32F2F', bg: '#FFEBEE', bgDark: '#4A0000', msg: 'Heatstroke imminent. Stay indoors!' };
+    if (heatIndexC >= 40) return { level: 'Danger', emoji: '🟠', color: '#E65100', bg: '#FFF3E0', bgDark: '#3E1800', msg: 'Heat cramps & exhaustion likely' };
+    return { level: 'Caution', emoji: '🟡', color: '#F9A825', bg: '#FFFDE7', bgDark: '#332A00', msg: 'Fatigue possible with prolonged sun' };
+};
+
 export default function WeatherCard({ weatherData, loading }) {
     const { colors, isDark } = useTheme();
     const dynamicStyles = getStyles(colors, isDark);
@@ -17,6 +43,8 @@ export default function WeatherCard({ weatherData, loading }) {
     }
 
     const { city, temperature, condition, uvIndex, windSpeed, humidity, rainChance } = weatherData;
+    const heatIndex = getHeatIndex(temperature, humidity);
+    const heatWarning = getHeatWarning(heatIndex);
 
     return (
         <View style={dynamicStyles.container}>
@@ -65,6 +93,17 @@ export default function WeatherCard({ weatherData, loading }) {
                     <Text style={dynamicStyles.statLabel}>Rain</Text>
                 </View>
             </View>
+
+            {/* Heat + Humidity Warning */}
+            {heatWarning && (
+                <View style={[dynamicStyles.heatWarning, { backgroundColor: isDark ? heatWarning.bgDark : heatWarning.bg, borderColor: heatWarning.color + '44' }]}>
+                    <Text style={{ fontSize: 14 }}>{heatWarning.emoji}</Text>
+                    <View style={{ flex: 1, marginLeft: 8 }}>
+                        <Text style={[dynamicStyles.heatWarningTitle, { color: heatWarning.color }]}>{heatWarning.level} — {Math.round(heatIndex)}°C feels like</Text>
+                        <Text style={dynamicStyles.heatWarningMsg}>{heatWarning.msg}</Text>
+                    </View>
+                </View>
+            )}
         </View>
     );
 }
@@ -154,5 +193,23 @@ const getStyles = (colors, isDark) => StyleSheet.create({
         justifyContent: 'space-between',
         alignItems: 'center',
         marginBottom: 8
-    }
+    },
+    heatWarning: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        marginTop: 10,
+        paddingVertical: 8,
+        paddingHorizontal: 10,
+        borderRadius: BORDER_RADIUS.md,
+        borderWidth: 1,
+    },
+    heatWarningTitle: {
+        fontSize: 12,
+        fontWeight: '700',
+    },
+    heatWarningMsg: {
+        fontSize: 10,
+        color: colors.textSecondary,
+        marginTop: 1,
+    },
 });

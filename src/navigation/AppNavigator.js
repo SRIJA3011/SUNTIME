@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { AppState, View, Text, StyleSheet } from 'react-native';
+import { AppState, View, Text, StyleSheet, StatusBar } from 'react-native';
 import { NavigationContainer, useNavigationContainerRef } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { useTheme } from '../context/ThemeContext';
@@ -33,6 +33,7 @@ const Stack = createNativeStackNavigator();
 
 export default function AppNavigator() {
     const { colors, isDark } = useTheme();
+    const statusBarStyle = isDark ? 'light-content' : 'dark-content';
     const { user, initializing, isAuthenticated, userProfile, signOut } = useAuth();
     const [loading, setLoading] = useState(true);
     const [initialRoute, setInitialRoute] = useState('Auth');
@@ -172,6 +173,7 @@ export default function AppNavigator() {
 
     return (
         <View style={{ flex: 1, backgroundColor: colors.background }}>
+            <StatusBar barStyle={statusBarStyle} backgroundColor={colors.background} />
             <NavigationContainer ref={navigationRef} theme={navTheme}>
                 <Stack.Navigator
                     initialRouteName={initialRoute}

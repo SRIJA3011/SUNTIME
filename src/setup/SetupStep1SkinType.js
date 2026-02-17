@@ -110,7 +110,7 @@ export default function SetupStep1SkinType({ navigation }) {
 
                     {/* Header */}
                     <Animated.View entering={FadeInDown} style={styles.header}>
-                        <User color={colors.primary} size={moderateScale(64)} style={{ marginBottom: SPACING.md }} />
+                        <User color={colors.primary} size={moderateScale(40)} style={{ marginBottom: SPACING.md }} />
                         <Text style={styles.title}>Determine Your Skin Type</Text>
                         <Text style={styles.subtitle}>
                             Choose how you'd like to identify your skin type based on the Fitzpatrick Scale.
@@ -126,7 +126,7 @@ export default function SetupStep1SkinType({ navigation }) {
                                 onPress={handleCameraScan}
                             >
                                 <View style={styles.optionIconContainer}>
-                                    <Camera color={colors.primary} size={moderateScale(40)} />
+                                    <Camera color={colors.primary} size={moderateScale(24)} />
                                 </View>
                                 <View style={styles.optionTextContainer}>
                                     <Text style={styles.optionTitle}>📷 Scan with Camera</Text>
@@ -144,7 +144,7 @@ export default function SetupStep1SkinType({ navigation }) {
                                 onPress={handleManualSelect}
                             >
                                 <View style={styles.optionIconContainer}>
-                                    <Hand color={colors.primary} size={moderateScale(40)} />
+                                    <Hand color={colors.primary} size={moderateScale(24)} />
                                 </View>
                                 <View style={styles.optionTextContainer}>
                                     <Text style={styles.optionTitle}>✋ Select Manually</Text>
@@ -188,7 +188,7 @@ export default function SetupStep1SkinType({ navigation }) {
                     entering={FadeInDown}
                     style={styles.header}
                 >
-                    <User color={colors.primary} size={moderateScale(64)} style={{ marginBottom: SPACING.md }} />
+                    <User color={colors.primary} size={moderateScale(40)} style={{ marginBottom: SPACING.md }} />
                     <Text style={styles.title}>Select Your Skin Type</Text>
                     <Text style={styles.subtitle}>
                         {selectionMode === 'camera'
@@ -306,8 +306,8 @@ const getStyles = (colors, isDark) => StyleSheet.create({
     optionCard: {
         backgroundColor: colors.cardBackground,
         borderRadius: BORDER_RADIUS.lg,
-        padding: SPACING.lg,
-        marginBottom: SPACING.md,
+        padding: SPACING.md,
+        marginBottom: SPACING.sm,
         flexDirection: 'row',
         alignItems: 'center',
         borderWidth: 2,
@@ -316,9 +316,9 @@ const getStyles = (colors, isDark) => StyleSheet.create({
         ...(isDark ? GLASS.dark : GLASS.default),
     },
     optionIconContainer: {
-        width: moderateScale(60),
-        height: moderateScale(60),
-        borderRadius: moderateScale(30),
+        width: moderateScale(44),
+        height: moderateScale(44),
+        borderRadius: moderateScale(22),
         backgroundColor: colors.backgroundLight,
         justifyContent: 'center',
         alignItems: 'center',
@@ -369,8 +369,8 @@ const getStyles = (colors, isDark) => StyleSheet.create({
     typeCard: {
         backgroundColor: colors.cardBackground,
         borderRadius: BORDER_RADIUS.lg,
-        padding: SPACING.lg,
-        marginBottom: SPACING.md,
+        padding: SPACING.md,
+        marginBottom: SPACING.sm,
         borderWidth: 2,
         borderColor: colors.border,
         ...SHADOWS.small,
@@ -378,7 +378,7 @@ const getStyles = (colors, isDark) => StyleSheet.create({
     },
     typeCardSelected: {
         borderColor: colors.primary,
-        borderWidth: 3,
+        borderWidth: 2,
         ...SHADOWS.medium,
     },
     typeHeader: {
@@ -386,8 +386,8 @@ const getStyles = (colors, isDark) => StyleSheet.create({
         alignItems: 'center',
     },
     typeIndicator: {
-        width: moderateScale(28),
-        height: moderateScale(28),
+        width: moderateScale(22),
+        height: moderateScale(22),
         borderRadius: BORDER_RADIUS.full,
         marginRight: SPACING.md,
         borderWidth: 2,
@@ -400,7 +400,7 @@ const getStyles = (colors, isDark) => StyleSheet.create({
         color: colors.text,
     },
     checkmark: {
-        fontSize: moderateScale(28),
+        fontSize: moderateScale(22),
         color: colors.primary,
     },
 });

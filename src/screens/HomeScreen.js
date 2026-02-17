@@ -49,6 +49,7 @@ import {
 } from '../utils/storage';
 import { calculateSafeTime, getUVCategory, calculateExposureScore } from '../utils/sunLogic';
 import { getVitDMinutesNeeded, getVitDRemaining } from '../utils/vitaminDCalculator';
+import { getSmartRecommendation } from '../utils/smartRecommendations';
 
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import StandardButton from '../components/common/StandardButton';
@@ -64,6 +65,16 @@ const getScaleColor = (uv) => {
     if (uv <= 7) return '#EF6C00'; // Deep Orange
     if (uv <= 10) return '#C62828'; // Strong Red
     return '#6A1B9A'; // Deep Violet
+};
+
+const ACCESSORY_EMOJI = {
+    'Sunscreen': '🧴',
+    'Glasses': '🕶️',
+    'Hat': '🧢',
+    'Umbrella': '☂️',
+    'Shirt': '👕',
+    'Avoid': '🚫',
+    'Enjoy': '😎',
 };
 
 const RISK_LEVELS = [
@@ -90,7 +101,12 @@ export default function HomeScreen({ navigation }) {
     // Timer state
     const [skinType, setSkinType] = useState(3);
     const [isCloudy, setIsCloudy] = useState(false);
-    const [hasSunscreen, setHasSunscreen] = useState(false);
+    const [spfLevel, setSpfLevel] = useState(0);
+
+    // Sunscreen Reapply Timer (2 hours = 7200 seconds)
+    const [reapplyTimeLeft, setReapplyTimeLeft] = useState(null);
+    const [reapplyEndTimestamp, setReapplyEndTimestamp] = useState(null);
+    const reapplyIntervalRef = useRef(null);
     const [safeMinutes, setSafeMinutes] = useState(30);
     const [isManualData, setIsManualData] = useState(false);
 
@@ -141,8 +157,8 @@ export default function HomeScreen({ navigation }) {
                                 log.uvIndex || 0,
                                 log.exposureTime || log.duration || 0,
                                 log.skinType || skinType,
-                                false,
-                                false
+                                log.isCloudy || false,
+                                log.spfLevel || (log.hasSunscreen ? 30 : 0)
                             );
                             totalScore += scoreData.score;
                         }
@@ -365,13 +381,33 @@ export default function HomeScreen({ navigation }) {
 
     useEffect(() => {
         if (uvIndex !== null && skinType !== null) {
-            const newSafeTime = calculateSafeTime(uvIndex, skinType, isCloudy, hasSunscreen);
+            const newSafeTime = calculateSafeTime(uvIndex, skinType, isCloudy, spfLevel);
             setSafeMinutes(newSafeTime);
             if (!hasStarted && !isActive) {
                 setTimeLeft(newSafeTime * 60);
             }
         }
-    }, [uvIndex, skinType, isCloudy, hasSunscreen, hasStarted]);
+    }, [uvIndex, skinType, isCloudy, spfLevel, hasStarted]);
+
+    // Sunscreen Reapply Timer Effect
+    useEffect(() => {
+        if (reapplyEndTimestamp) {
+            reapplyIntervalRef.current = setInterval(() => {
+                const remaining = Math.max(0, Math.ceil((reapplyEndTimestamp - Date.now()) / 1000));
+                setReapplyTimeLeft(remaining);
+                if (remaining <= 0) {
+                    clearInterval(reapplyIntervalRef.current);
+                    // Timer expired — alert user
+                    Alert.alert('🧴 Reapply Sunscreen!', 'It has been 2 hours since you applied sunscreen. Reapply now for continued protection.');
+                }
+            }, 1000);
+        } else {
+            if (reapplyIntervalRef.current) clearInterval(reapplyIntervalRef.current);
+        }
+        return () => {
+            if (reapplyIntervalRef.current) clearInterval(reapplyIntervalRef.current);
+        };
+    }, [reapplyEndTimestamp]);
 
     useEffect(() => {
         if (isActive && endTimestamp) {
@@ -397,7 +433,11 @@ export default function HomeScreen({ navigation }) {
             setSkinType(settings.skinType || 3);
 
             const prefs = await getDefaultPreferences();
-            setHasSunscreen(prefs.sunscreen === true);
+            if (prefs.spfLevel) {
+                setSpfLevel(prefs.spfLevel);
+            } else if (prefs.sunscreen === true) {
+                setSpfLevel(30); // Legacy fallback
+            }
 
             const manualUV = await getManualUV();
             if (manualUV !== null && manualUV !== undefined) {
@@ -459,12 +499,15 @@ export default function HomeScreen({ navigation }) {
         } catch (e) { }
 
         if (auth.currentUser) {
+            const scoreData = calculateExposureScore(uvIndex, safeMinutes, skinType, isCloudy, spfLevel);
             await saveSessionToFirestore(auth.currentUser.uid, {
                 uvIndex,
                 duration: safeMinutes,
+                exposureTime: safeMinutes,
                 skinType,
                 isCloudy,
-                hasSunscreen,
+                spfLevel,
+                exposureScore: scoreData.score,
                 date: new Date().toISOString(),
             });
             await updateDailySession(auth.currentUser.uid);
@@ -529,6 +572,13 @@ export default function HomeScreen({ navigation }) {
         setTimeLeft(safeMinutes * 60);
     };
 
+    const recommendation = useMemo(() => {
+        if (uvIndex === null) return null;
+        const condition = weatherData?.condition || 'Clear Sky';
+        const temp = weatherData?.temperature || 25;
+        return getSmartRecommendation(uvIndex, skinType, condition, temp);
+    }, [uvIndex, skinType, weatherData]);
+
     if (loading) {
         return (
             <SafeAreaView style={styles.container}>
@@ -541,6 +591,7 @@ export default function HomeScreen({ navigation }) {
     const minutes = Math.floor(timeLeft / 60);
     const seconds = timeLeft % 60;
     const formattedTime = `${minutes}:${seconds.toString().padStart(2, '0')}`;
+
 
     return (
         <SafeAreaView style={styles.container}>
@@ -567,30 +618,6 @@ export default function HomeScreen({ navigation }) {
                         <WeatherCard weatherData={weatherData} loading={false} />
                     </View>
                 )}
-
-                {/* 3. UV Spectrum Bar */}
-                <View style={styles.spectrumContainer}>
-                    <Text style={styles.spectrumLabel}>UV SPECTRUM</Text>
-                    <View style={styles.spectrumRow}>
-                        {UV_SCALE_NUMBERS.map((num) => {
-                            const isSelected = uvIndex !== null && (num === 11 ? uvIndex >= 11 : Math.round(uvIndex) === num);
-                            return (
-                                <View
-                                    key={num}
-                                    style={[
-                                        styles.spectrumDot,
-                                        { backgroundColor: getScaleColor(num) },
-                                        isSelected && styles.spectrumDotActive
-                                    ]}
-                                >
-                                    <Text style={styles.spectrumText}>
-                                        {num}{num === 11 ? '+' : ''}
-                                    </Text>
-                                </View>
-                            );
-                        })}
-                    </View>
-                </View>
 
                 {/* 3.5 Hourly UV Forecast */}
                 {hourlyUV.length > 0 && (
@@ -680,23 +707,50 @@ export default function HomeScreen({ navigation }) {
                     </View>
                 </View>
 
-                {/* 6. Environment Toggles */}
+                {/* 5.1 Environment Toggle */}
                 <View style={styles.togglesRow}>
                     <TouchableOpacity
                         style={[styles.toggleButton, isCloudy && styles.toggleButtonActive]}
                         onPress={() => setIsCloudy(!isCloudy)}
                         disabled={isActive}
                     >
-                        <Text style={[styles.toggleButtonText, isCloudy && { color: '#FF6F00' }]}>Cloudy</Text>
+                        <Text style={[styles.toggleButtonText, isCloudy && { color: '#FF6F00' }]}>☁️ Cloudy</Text>
                     </TouchableOpacity>
+                </View>
 
-                    <TouchableOpacity
-                        style={[styles.toggleButton, hasSunscreen && styles.toggleButtonActive]}
-                        onPress={() => setHasSunscreen(!hasSunscreen)}
-                        disabled={isActive}
-                    >
-                        <Text style={[styles.toggleButtonText, hasSunscreen && { color: '#FF6F00' }]}>Sunscreen</Text>
-                    </TouchableOpacity>
+                {/* 5.2 SPF Selector */}
+                <View style={styles.spfSection}>
+                    <Text style={styles.spfSectionTitle}>🧴 SUNSCREEN SPF</Text>
+                    <View style={styles.spfRow}>
+                        {[0, 15, 30, 50, 100].map(spf => {
+                            const isSelected = spfLevel === spf;
+                            const label = spf === 0 ? 'None' : spf === 100 ? '50+' : `SPF ${spf}`;
+                            return (
+                                <TouchableOpacity
+                                    key={spf}
+                                    style={[styles.spfChip, isSelected && styles.spfChipActive]}
+                                    onPress={() => {
+                                        setSpfLevel(spf);
+                                        if (spf > 0 && !reapplyEndTimestamp) {
+                                            setReapplyEndTimestamp(Date.now() + 7200000);
+                                            setReapplyTimeLeft(7200);
+                                        } else if (spf === 0) {
+                                            setReapplyEndTimestamp(null);
+                                            setReapplyTimeLeft(null);
+                                        }
+                                    }}
+                                    disabled={isActive}
+                                >
+                                    <Text style={[styles.spfChipText, isSelected && styles.spfChipTextActive]}>{label}</Text>
+                                </TouchableOpacity>
+                            );
+                        })}
+                    </View>
+                    {spfLevel > 0 && (
+                        <Text style={styles.spfHint}>
+                            Effective protection: ~{Math.round(Math.sqrt(spfLevel) * 10) / 10}× (Beer-Lambert adjusted)
+                        </Text>
+                    )}
                 </View>
 
                 {/* 7. Safe Exposure Info Card */}
@@ -706,6 +760,76 @@ export default function HomeScreen({ navigation }) {
                         Your safe sun exposure time: <Text style={{ fontWeight: 'bold', color: '#E65100' }}>{safeMinutes} minutes</Text>
                     </Text>
                 </View>
+
+                {/* 7.1 Sunscreen Reapply Timer */}
+                {reapplyTimeLeft !== null && reapplyTimeLeft > 0 && (
+                    <View style={[styles.reapplyBanner, reapplyTimeLeft < 900 && styles.reapplyBannerUrgent]}>
+                        <Text style={{ fontSize: 18, marginRight: 8 }}>🧴</Text>
+                        <View style={{ flex: 1 }}>
+                            <Text style={[styles.reapplyTitle, reapplyTimeLeft < 900 && { color: '#D32F2F' }]}>
+                                Reapply in {Math.floor(reapplyTimeLeft / 3600)}:{String(Math.floor((reapplyTimeLeft % 3600) / 60)).padStart(2, '0')}:{String(reapplyTimeLeft % 60).padStart(2, '0')}
+                            </Text>
+                            <Text style={styles.reapplySubtext}>
+                                {reapplyTimeLeft < 900 ? 'Reapply soon for continued protection!' : 'Sunscreen effectiveness decreases over time'}
+                            </Text>
+                        </View>
+                        <TouchableOpacity
+                            style={styles.reapplyResetBtn}
+                            onPress={() => {
+                                setReapplyEndTimestamp(Date.now() + 7200000);
+                                setReapplyTimeLeft(7200);
+                            }}
+                        >
+                            <Text style={styles.reapplyResetText}>Reapplied ✓</Text>
+                        </TouchableOpacity>
+                    </View>
+                )}
+                {reapplyTimeLeft !== null && reapplyTimeLeft <= 0 && (
+                    <TouchableOpacity
+                        style={[styles.reapplyBanner, styles.reapplyBannerUrgent]}
+                        onPress={() => {
+                            setReapplyEndTimestamp(Date.now() + 7200000);
+                            setReapplyTimeLeft(7200);
+                        }}
+                    >
+                        <Text style={{ fontSize: 18, marginRight: 8 }}>⚠️</Text>
+                        <View style={{ flex: 1 }}>
+                            <Text style={[styles.reapplyTitle, { color: '#D32F2F' }]}>Sunscreen expired!</Text>
+                            <Text style={styles.reapplySubtext}>Tap to mark as reapplied</Text>
+                        </View>
+                    </TouchableOpacity>
+                )}
+
+                {/* 7.2 Protection Advisory */}
+                {recommendation && (
+                    <View style={[styles.advisoryCard, { borderLeftColor: recommendation.color }]}>
+                        <View style={[styles.advisoryAccent, { backgroundColor: recommendation.color + '15' }]} />
+                        <View style={styles.advisoryContent}>
+                            <View style={styles.advisoryHeaderRow}>
+                                <Text style={{ fontSize: 22 }}>
+                                    {uvIndex <= 2 ? '🛡️' : uvIndex <= 5 ? '⚡' : uvIndex <= 7 ? '🔥' : '☢️'}
+                                </Text>
+                                <View style={{ flex: 1, marginLeft: 10 }}>
+                                    <Text style={[styles.advisoryTitle, { color: recommendation.color }]}>
+                                        {recommendation.title}
+                                    </Text>
+                                    <Text style={styles.advisoryText}>{recommendation.text}</Text>
+                                </View>
+                            </View>
+                            {recommendation.accessories.length > 0 && (
+                                <View style={styles.gearRow}>
+                                    {recommendation.accessories.map((acc, i) => (
+                                        <View key={i} style={[styles.gearBadge, { borderColor: recommendation.color + '33' }]}>
+                                            <Text style={styles.gearEmoji}>{ACCESSORY_EMOJI[acc] || '•'}</Text>
+                                            <Text style={styles.gearLabel}>{acc}</Text>
+                                        </View>
+                                    ))}
+                                </View>
+                            )}
+                        </View>
+                    </View>
+                )}
+
 
                 {/* 7.5 Vitamin D Optimizer */}
                 {vitDInfo && vitDInfo.canProduce !== false && (
@@ -777,14 +901,14 @@ const getStyles = (colors, isDark) => StyleSheet.create({
         backgroundColor: isDark ? colors.background : '#FFF3E0',
     },
     scrollContent: {
-        padding: SPACING.lg,
+        padding: SPACING.md,
     },
     header: {
         marginBottom: SPACING.md,
         marginTop: SPACING.sm,
     },
     appTitle: {
-        fontSize: 28,
+        fontSize: 24,
         fontWeight: 'bold',
         color: isDark ? colors.primary : '#FF6F00',
     },
@@ -793,7 +917,7 @@ const getStyles = (colors, isDark) => StyleSheet.create({
     },
     spectrumContainer: {
         alignItems: 'center',
-        marginBottom: SPACING.lg,
+        marginBottom: SPACING.md,
     },
     spectrumLabel: {
         fontSize: 12,
@@ -834,7 +958,7 @@ const getStyles = (colors, isDark) => StyleSheet.create({
         alignItems: 'center',
         justifyContent: 'center',
         marginBottom: SPACING.lg,
-        height: 160,
+        height: 100,
         ...SHADOWS.medium,
         borderWidth: isDark ? 1 : 0,
         borderColor: isDark ? colors.border : 'transparent',
@@ -847,7 +971,7 @@ const getStyles = (colors, isDark) => StyleSheet.create({
         marginBottom: 4,
     },
     uvIndexValue: {
-        fontSize: 64,
+        fontSize: 40,
         fontWeight: 'bold',
         marginBottom: 4,
         fontVariant: ['tabular-nums'],
@@ -856,22 +980,81 @@ const getStyles = (colors, isDark) => StyleSheet.create({
         fontSize: 18,
         fontWeight: '600',
     },
+    // Protection Advisory Card (Enhanced)
+    advisoryCard: {
+        backgroundColor: isDark ? colors.cardBackground : '#FFFFFF',
+        borderRadius: 14,
+        marginBottom: SPACING.md,
+        borderLeftWidth: 5,
+        overflow: 'hidden',
+        ...SHADOWS.medium,
+        borderWidth: isDark ? 1 : 0,
+        borderColor: isDark ? colors.border : 'transparent',
+    },
+    advisoryAccent: {
+        position: 'absolute',
+        top: 0,
+        left: 0,
+        right: 0,
+        height: '100%',
+    },
+    advisoryContent: {
+        padding: 14,
+    },
+    advisoryHeaderRow: {
+        flexDirection: 'row',
+        alignItems: 'flex-start',
+    },
+    advisoryTitle: {
+        fontSize: 16,
+        fontWeight: 'bold',
+        marginBottom: 3,
+    },
+    advisoryText: {
+        fontSize: 12,
+        color: colors.textSecondary,
+        lineHeight: 18,
+    },
+    gearRow: {
+        flexDirection: 'row',
+        flexWrap: 'wrap',
+        marginTop: 10,
+        gap: 6,
+    },
+    gearBadge: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        backgroundColor: isDark ? colors.backgroundLight : '#F8F8F8',
+        borderRadius: 16,
+        paddingHorizontal: 10,
+        paddingVertical: 5,
+        borderWidth: 1,
+    },
+    gearEmoji: {
+        fontSize: 14,
+        marginRight: 5,
+    },
+    gearLabel: {
+        fontSize: 11,
+        fontWeight: '600',
+        color: colors.text,
+    },
     safeTimeCard: {
         backgroundColor: isDark ? colors.cardBackground : '#FFFFFF',
-        borderRadius: 20,
-        padding: 24,
+        borderRadius: 16,
+        padding: 12,
         alignItems: 'center',
-        marginBottom: SPACING.lg,
+        marginBottom: SPACING.md,
         ...SHADOWS.medium,
         borderWidth: isDark ? 1 : 0,
         borderColor: isDark ? colors.border : 'transparent',
     },
     timerDisplay: {
         alignItems: 'center',
-        marginBottom: 24,
+        marginBottom: 12,
     },
     timerText: {
-        fontSize: 56,
+        fontSize: 36,
         fontWeight: 'bold',
         color: colors.text,
         fontVariant: ['tabular-nums'],
@@ -888,15 +1071,15 @@ const getStyles = (colors, isDark) => StyleSheet.create({
     },
     timerButton: {
         backgroundColor: colors.primary,
-        borderRadius: 12,
-        paddingVertical: 16,
+        borderRadius: 10,
+        paddingVertical: 12,
         alignItems: 'center',
         width: '100%',
         ...SHADOWS.small,
     },
     timerButtonText: {
         color: '#FFFFFF', // Always white on primary button
-        fontSize: 18,
+        fontSize: 16,
         fontWeight: 'bold',
     },
     togglesRow: {
@@ -908,7 +1091,7 @@ const getStyles = (colors, isDark) => StyleSheet.create({
         flex: 1,
         backgroundColor: isDark ? colors.cardBackground : '#FFFFFF',
         borderRadius: 12,
-        paddingVertical: 16,
+        paddingVertical: 12,
         alignItems: 'center',
         justifyContent: 'center',
         ...SHADOWS.small,
@@ -924,6 +1107,144 @@ const getStyles = (colors, isDark) => StyleSheet.create({
         fontWeight: '600',
         color: colors.text,
     },
+
+    // SPF Selector
+    spfSection: {
+        marginBottom: SPACING.md,
+    },
+    spfSectionTitle: {
+        fontSize: 11,
+        fontWeight: '700',
+        color: colors.textSecondary,
+        letterSpacing: 1,
+        marginBottom: 8,
+    },
+    spfRow: {
+        flexDirection: 'row',
+        gap: 8,
+    },
+    spfChip: {
+        flex: 1,
+        backgroundColor: isDark ? colors.cardBackground : '#FFFFFF',
+        borderRadius: 10,
+        paddingVertical: 10,
+        alignItems: 'center',
+        justifyContent: 'center',
+        ...SHADOWS.small,
+        borderWidth: isDark ? 1 : 0,
+        borderColor: isDark ? colors.border : 'transparent',
+    },
+    spfChipActive: {
+        borderWidth: 2,
+        borderColor: '#FF6F00',
+        backgroundColor: isDark ? '#2A1A00' : '#FFF3E0',
+    },
+    spfChipText: {
+        fontSize: 12,
+        fontWeight: '600',
+        color: colors.text,
+    },
+    spfChipTextActive: {
+        color: '#FF6F00',
+        fontWeight: 'bold',
+    },
+    spfHint: {
+        fontSize: 10,
+        color: colors.textSecondary,
+        marginTop: 6,
+        textAlign: 'center',
+        fontStyle: 'italic',
+    },
+
+    // Sunscreen Reapply Banner
+    reapplyBanner: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        backgroundColor: isDark ? '#1A2A00' : '#F1F8E9',
+        borderRadius: 12,
+        padding: 12,
+        marginBottom: SPACING.md,
+        borderWidth: 1,
+        borderColor: isDark ? '#66BB6A33' : '#C8E6C9',
+    },
+    reapplyBannerUrgent: {
+        backgroundColor: isDark ? '#3A0A0A' : '#FFEBEE',
+        borderColor: isDark ? '#D32F2F33' : '#FFCDD2',
+    },
+    reapplyTitle: {
+        fontSize: 14,
+        fontWeight: 'bold',
+        color: '#66BB6A',
+        fontVariant: ['tabular-nums'],
+    },
+    reapplySubtext: {
+        fontSize: 10,
+        color: colors.textSecondary,
+        marginTop: 2,
+    },
+    reapplyResetBtn: {
+        backgroundColor: isDark ? '#1B5E20' : '#66BB6A',
+        borderRadius: 8,
+        paddingHorizontal: 10,
+        paddingVertical: 6,
+    },
+    reapplyResetText: {
+        color: '#FFF',
+        fontSize: 11,
+        fontWeight: 'bold',
+    },
+
+    // Clothing Coverage
+    clothingSection: {
+        marginBottom: SPACING.md,
+    },
+    clothingSectionTitle: {
+        fontSize: 11,
+        fontWeight: '700',
+        color: colors.textSecondary,
+        letterSpacing: 1,
+        marginBottom: 8,
+    },
+    clothingRow: {
+        flexDirection: 'row',
+        gap: 10,
+    },
+    clothingChip: {
+        flex: 1,
+        backgroundColor: isDark ? colors.cardBackground : '#FFFFFF',
+        borderRadius: 12,
+        paddingVertical: 10,
+        alignItems: 'center',
+        justifyContent: 'center',
+        ...SHADOWS.small,
+        borderWidth: isDark ? 1 : 0,
+        borderColor: isDark ? colors.border : 'transparent',
+    },
+    clothingChipActive: {
+        borderWidth: 2,
+        borderColor: '#42A5F5',
+        backgroundColor: isDark ? '#0A1A2A' : '#E3F2FD',
+    },
+    clothingEmoji: {
+        fontSize: 20,
+        marginBottom: 4,
+    },
+    clothingLabel: {
+        fontSize: 11,
+        fontWeight: '600',
+        color: colors.text,
+    },
+    clothingLabelActive: {
+        color: '#42A5F5',
+        fontWeight: 'bold',
+    },
+    clothingBoost: {
+        fontSize: 9,
+        color: '#42A5F5',
+        fontWeight: 'bold',
+        marginTop: 2,
+    },
+
     exposureInfoCard: {
         backgroundColor: isDark ? colors.cardBackground : '#FFFFFF',
         borderRadius: 12,
@@ -953,7 +1274,7 @@ const getStyles = (colors, isDark) => StyleSheet.create({
     riskGuideCard: {
         backgroundColor: isDark ? colors.cardBackground : '#FFFFFF',
         borderRadius: 20,
-        padding: 20,
+        padding: 14,
         marginBottom: SPACING.lg,
         ...SHADOWS.small,
         borderWidth: isDark ? 1 : 0,
@@ -1047,8 +1368,8 @@ const getStyles = (colors, isDark) => StyleSheet.create({
     vitDCard: {
         backgroundColor: isDark ? colors.cardBackground : '#FFFFFF',
         borderRadius: 16,
-        padding: 16,
-        marginBottom: SPACING.lg,
+        padding: 12,
+        marginBottom: SPACING.md,
         ...SHADOWS.small,
         borderWidth: isDark ? 1 : 0,
         borderColor: isDark ? colors.border : 'transparent',
@@ -1084,8 +1405,8 @@ const getStyles = (colors, isDark) => StyleSheet.create({
     bestTimeCard: {
         backgroundColor: isDark ? colors.cardBackground : '#FFFFFF',
         borderRadius: 12,
-        padding: 14,
-        marginBottom: SPACING.lg,
+        padding: 12,
+        marginBottom: SPACING.md,
         flexDirection: 'row',
         alignItems: 'center',
         ...SHADOWS.small,

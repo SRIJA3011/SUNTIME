@@ -3,7 +3,7 @@ import React from 'react';
 import { View, Text, TouchableOpacity, StyleSheet, Platform, Dimensions, LayoutAnimation } from 'react-native';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Sun, Activity, User, TrendingUp } from 'lucide-react-native';
+import { Sun, Activity, User, TrendingUp, Trophy, BookOpen } from 'lucide-react-native';
 import { useTheme } from '../context/ThemeContext';
 import { COLORS, SHADOWS, moderateScale } from '../constants/theme';
 
@@ -12,6 +12,7 @@ import { COLORS, SHADOWS, moderateScale } from '../constants/theme';
 import HomeScreen from '../screens/HomeScreen';
 import ProgressScreen from '../screens/ProgressScreen';
 import LearnScreen from '../screens/LearnScreen';
+import ActivityScreen from '../screens/ActivityScreen';
 import ProfileScreen from '../screens/ProfileScreen';
 
 
@@ -135,11 +136,19 @@ export default function TabNavigator() {
                 }}
             />
             <Tab.Screen
-                name="Activities"
-                component={LearnScreen} // Renamed Learn to Activities/Plans
+                name="Activity"
+                component={ActivityScreen}
+                options={{
+                    tabBarLabel: 'Activity',
+                    tabBarIcon: ({ color, size, strokeWidth }) => <Trophy color={color} size={size} strokeWidth={strokeWidth} />,
+                }}
+            />
+            <Tab.Screen
+                name="Learn"
+                component={LearnScreen}
                 options={{
                     tabBarLabel: 'Learn',
-                    tabBarIcon: ({ color, size, strokeWidth }) => <Activity color={color} size={size} strokeWidth={strokeWidth} />,
+                    tabBarIcon: ({ color, size, strokeWidth }) => <BookOpen color={color} size={size} strokeWidth={strokeWidth} />,
                 }}
             />
 

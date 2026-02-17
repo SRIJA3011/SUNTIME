@@ -10,7 +10,7 @@ import {
     Dimensions
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import Animated, { FadeInDown, ZoomIn, FadeInRight } from 'react-native-reanimated';
+import Animated, { FadeInDown, FadeInRight, ZoomIn } from 'react-native-reanimated';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import { useTheme } from '../context/ThemeContext';
 import { SPACING, TYPOGRAPHY, BORDER_RADIUS, SHADOWS, moderateScale, GRADIENTS, GLASS } from '../constants/theme';
@@ -18,11 +18,11 @@ import { LinearGradient } from 'expo-linear-gradient';
 import * as Location from 'expo-location';
 import { fetchSessions } from '../services/firestore';
 import { calculateExposureScore } from '../utils/sunLogic';
-import { getSmartRecommendation } from '../utils/smartRecommendations';
-import { getAchievements, TIER_COLORS } from '../utils/achievements';
+
+
 import { estimateWeeklyVitD } from '../utils/vitaminDCalculator';
 import { useAuth } from '../context/AuthContext';
-import { ArrowLeft, Sun, Cloud, Info, TrendingUp, Calendar, AlertTriangle, CheckCircle, Activity, Award } from 'lucide-react-native';
+import { ArrowLeft, Sun, Cloud, Info, TrendingUp, Calendar, AlertTriangle, CheckCircle, Activity } from 'lucide-react-native';
 import Svg, { Circle, G } from 'react-native-svg';
 import { BarChart } from 'react-native-chart-kit';
 import { interpolateColor, useSharedValue, useAnimatedProps, withTiming } from 'react-native-reanimated';
@@ -44,7 +44,7 @@ export default function ProgressScreen() {
     const [loading, setLoading] = useState(true);
     const [currentUV, setCurrentUV] = useState(0);
     const [weeklyData, setWeeklyData] = useState([]);
-    const [achievements, setAchievements] = useState({ earned: [], locked: [], total: 0, progress: 0 });
+
     const [monthlyScores, setMonthlyScores] = useState({});
     const [weeklyVitD, setWeeklyVitD] = useState(null);
     const [trendData, setTrendData] = useState(null);
@@ -224,7 +224,7 @@ export default function ProgressScreen() {
                     if (l.exposureScore !== undefined) {
                         dayScore += l.exposureScore;
                     } else {
-                        const sd = calculateExposureScore(l.uvIndex || 0, l.exposureTime || l.duration || 0, l.skinType || currentSkinType, false, false);
+                        const sd = calculateExposureScore(l.uvIndex || 0, l.exposureTime || l.duration || 0, l.skinType || currentSkinType, false, l.spfLevel || (l.hasSunscreen ? 30 : 0));
                         dayScore += sd.score;
                     }
                 });
@@ -236,38 +236,7 @@ export default function ProgressScreen() {
             }
             setWeeklyData(chartData);
 
-            // --- ACHIEVEMENTS ---
-            const achievementStats = {
-                totalSessions: logs.length,
-                totalMinutes: logs.reduce((sum, l) => sum + (l.exposureTime || l.duration || 0), 0),
-                currentStreak: s,
-                perfectDays: (() => {
-                    const dScores = {};
-                    logs.forEach(l => {
-                        const dk = new Date(l.date).toDateString();
-                        if (!dScores[dk]) dScores[dk] = 0;
-                        dScores[dk] += (l.exposureScore || 0);
-                    });
-                    return Object.values(dScores).filter(v => v >= 40 && v <= 100).length;
-                })(),
-                vitDStatus: (() => {
-                    const last7 = [];
-                    for (let i = 0; i < 7; i++) {
-                        const d = new Date(today);
-                        d.setDate(d.getDate() - i);
-                        const dk = d.toDateString();
-                        const dayLogs2 = logs.filter(l => new Date(l.date).toDateString() === dk);
-                        const ds = dayLogs2.reduce((sum, l) => sum + (l.exposureScore || 0), 0);
-                        last7.push(ds);
-                    }
-                    const avg = last7.reduce((a, b) => a + b, 0) / 7;
-                    if (avg >= 80) return 'Optimal';
-                    if (avg >= 40) return 'Good';
-                    if (avg > 10) return 'Fair';
-                    return 'Low';
-                })(),
-            };
-            setAchievements(getAchievements(achievementStats));
+
 
             // --- MONTHLY HEATMAP ---
             const monthScores = {};
@@ -535,49 +504,6 @@ export default function ProgressScreen() {
                     </Animated.View>
                 )}
 
-                {/* SMART RECOMMENDATION CARD */}
-                {(() => {
-                    const rec = getSmartRecommendation(currentUV, userProfile?.skinType || 3, 'Sunny', 28);
-
-                    return (
-                        <Animated.View entering={FadeInDown.delay(100)} style={styles.recommendationCard}>
-                            <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 8 }}>
-                                <Info size={20} color={rec.color || "#FFA726"} style={{ marginRight: 8 }} />
-                                <Text style={styles.recTitle}>Smart Recommendation (UV: {currentUV})</Text>
-                            </View>
-                            <Text style={styles.recText}>
-                                {rec.text}
-                            </Text>
-
-                            {/* Accessories Row */}
-                            <View style={{ flexDirection: 'row', marginTop: 12, gap: 12, flexWrap: 'wrap' }}>
-                                {rec.accessories.map((acc, index) => (
-                                    <View key={index} style={{ alignItems: 'center', width: 60 }}>
-                                        <View style={{
-                                            width: 40, height: 40, borderRadius: 20,
-                                            backgroundColor: '#FFF', alignItems: 'center', justifyContent: 'center',
-                                            marginBottom: 4,
-                                            ...SHADOWS.small
-                                        }}>
-                                            <Text style={{ fontSize: 20 }}>
-                                                {/* Robust Emoji Mapping */}
-                                                {acc.includes('Glasses') || acc.includes('Sunglasses') ? '🕶️' :
-                                                    acc.includes('Hat') ? '🧢' :
-                                                        acc.includes('Shirt') || acc.includes('Sleeves') || acc.includes('Cover') ? '👕' :
-                                                            acc.includes('Umbrella') || acc.includes('Shade') ? '☂️' :
-                                                                acc.includes('Sunscreen') || acc.includes('SPF') ? '🧴' :
-                                                                    acc.includes('Enjoy') ? '😎' :
-                                                                        acc.includes('Avoid') ? '🏠' : '✅'}
-                                            </Text>
-                                        </View>
-                                        <Text style={{ fontSize: 10, color: '#5D4037', textAlign: 'center' }}>{acc}</Text>
-                                    </View>
-                                ))}
-                            </View>
-
-                        </Animated.View>
-                    );
-                })()}
 
                 {/* Stats Grid - Streak & Monthly */}
                 <View style={styles.statsGrid}>
@@ -597,15 +523,15 @@ export default function ProgressScreen() {
                     <Animated.View entering={FadeInDown.delay(100)} style={{
                         backgroundColor: colors.cardBackground,
                         borderRadius: BORDER_RADIUS.lg,
-                        padding: 14,
-                        marginBottom: SPACING.lg,
+                        padding: 12,
+                        marginBottom: SPACING.md,
                         flexDirection: 'row',
                         alignItems: 'center',
                         justifyContent: 'space-between',
                         ...SHADOWS.small,
                     }}>
                         <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-                            <Text style={{ fontSize: 22, marginRight: 10 }}>
+                            <Text style={{ fontSize: 18, marginRight: 8 }}>
                                 {trendData.direction === 'up' ? '📈' : trendData.direction === 'down' ? '📉' : '➡️'}
                             </Text>
                             <View>
@@ -614,7 +540,7 @@ export default function ProgressScreen() {
                             </View>
                         </View>
                         <Text style={{
-                            fontSize: 24, fontWeight: 'bold',
+                            fontSize: 18, fontWeight: 'bold',
                             color: trendData.change > 0 ? '#66BB6A' : trendData.change < 0 ? '#EF5350' : '#FFA726',
                         }}>
                             {trendData.change > 0 ? '+' : ''}{trendData.change}%
@@ -622,92 +548,7 @@ export default function ProgressScreen() {
                     </Animated.View>
                 )}
 
-                {/* ACHIEVEMENT BADGES */}
-                <Animated.View entering={FadeInDown.delay(150)} style={styles.card}>
-                    <View style={styles.cardHeader}>
-                        <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-                            <Award size={20} color="#FFD700" style={{ marginRight: 8 }} />
-                            <Text style={styles.cardTitle}>Achievements</Text>
-                        </View>
-                        <View style={[styles.badge, { backgroundColor: '#FF6D00' }]}>
-                            <Text style={styles.badgeText}>{achievements.earned.length}/{achievements.total}</Text>
-                        </View>
-                    </View>
 
-                    {/* Progress Bar */}
-                    <View style={{ height: 6, backgroundColor: colors.border, borderRadius: 3, marginBottom: 16 }}>
-                        <View style={{
-                            height: 6,
-                            backgroundColor: '#FFD700',
-                            borderRadius: 3,
-                            width: `${achievements.progress}%`,
-                        }} />
-                    </View>
-
-                    {/* Earned Badges */}
-                    {achievements.earned.length > 0 && (
-                        <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 12 }}>
-                            {achievements.earned.map((badge, i) => (
-                                <Animated.View
-                                    key={badge.id}
-                                    entering={ZoomIn.delay(i * 80)}
-                                    style={{
-                                        alignItems: 'center',
-                                        marginRight: 16,
-                                        width: 72,
-                                    }}
-                                >
-                                    <View style={{
-                                        width: 52,
-                                        height: 52,
-                                        borderRadius: 26,
-                                        backgroundColor: isDark ? '#333' : '#FFF8E1',
-                                        alignItems: 'center',
-                                        justifyContent: 'center',
-                                        borderWidth: 2.5,
-                                        borderColor: TIER_COLORS[badge.tier],
-                                        marginBottom: 6,
-                                        ...SHADOWS.small,
-                                    }}>
-                                        <Text style={{ fontSize: 24 }}>{badge.emoji}</Text>
-                                    </View>
-                                    <Text style={{ fontSize: 10, color: colors.text, textAlign: 'center', fontWeight: '600' }} numberOfLines={2}>
-                                        {badge.title}
-                                    </Text>
-                                </Animated.View>
-                            ))}
-                        </ScrollView>
-                    )}
-
-                    {/* Locked Badges Preview */}
-                    {achievements.locked.length > 0 && (
-                        <View>
-                            <Text style={{ fontSize: 12, color: colors.textSecondary, marginBottom: 8, fontWeight: '600' }}>
-                                🔒 Next to unlock:
-                            </Text>
-                            {achievements.locked.slice(0, 2).map((badge) => (
-                                <View key={badge.id} style={{
-                                    flexDirection: 'row',
-                                    alignItems: 'center',
-                                    paddingVertical: 6,
-                                    opacity: 0.5,
-                                }}>
-                                    <Text style={{ fontSize: 20, marginRight: 10 }}>🔒</Text>
-                                    <View>
-                                        <Text style={{ fontSize: 13, color: colors.text, fontWeight: '500' }}>{badge.title}</Text>
-                                        <Text style={{ fontSize: 11, color: colors.textSecondary }}>{badge.description}</Text>
-                                    </View>
-                                </View>
-                            ))}
-                        </View>
-                    )}
-
-                    {achievements.earned.length === 0 && (
-                        <Text style={{ fontSize: 13, color: colors.textSecondary, textAlign: 'center', paddingVertical: 12 }}>
-                            Start tracking sun sessions to earn badges! ☀️
-                        </Text>
-                    )}
-                </Animated.View>
 
                 {/* MONTHLY HEATMAP CALENDAR */}
                 <Animated.View entering={FadeInDown.delay(200)} style={styles.card}>
@@ -781,7 +622,7 @@ export default function ProgressScreen() {
                 <View style={styles.statsGrid}>
                     {weeklyVitD && (
                         <Animated.View entering={FadeInRight.delay(50)} style={styles.miniStatCard}>
-                            <Text style={{ fontSize: 24, marginBottom: 4 }}>💊</Text>
+                            <Text style={{ fontSize: 20, marginBottom: 4 }}>💊</Text>
                             <Text style={[styles.miniStatNumber, { fontSize: 22 }]}>
                                 {weeklyVitD.weeklyIU.toLocaleString()}
                             </Text>
@@ -796,7 +637,7 @@ export default function ProgressScreen() {
                     )}
                     {bestSunTime && (
                         <Animated.View entering={FadeInRight.delay(100)} style={styles.miniStatCard}>
-                            <Text style={{ fontSize: 24, marginBottom: 4 }}>🎯</Text>
+                            <Text style={{ fontSize: 20, marginBottom: 4 }}>🎯</Text>
                             <Text style={[styles.miniStatNumber, { fontSize: 16 }]}>
                                 {bestSunTime.hour}
                             </Text>
@@ -881,15 +722,15 @@ const getStyles = (colors) => StyleSheet.create({
         backgroundColor: colors.background,
     },
     scrollContent: {
-        padding: SPACING.lg,
+        padding: SPACING.md,
         paddingBottom: 100,
     },
     header: {
-        marginBottom: SPACING.lg,
+        marginBottom: SPACING.md,
     },
     title: {
         ...TYPOGRAPHY.title,
-        fontSize: moderateScale(28),
+        fontSize: moderateScale(24),
         color: colors.text,
         marginBottom: 4,
     },
@@ -901,16 +742,16 @@ const getStyles = (colors) => StyleSheet.create({
     // Cards
     card: {
         backgroundColor: colors.cardBackground,
-        borderRadius: BORDER_RADIUS.xl,
-        padding: SPACING.lg,
-        marginBottom: SPACING.lg,
+        borderRadius: BORDER_RADIUS.lg,
+        padding: SPACING.md,
+        marginBottom: SPACING.md,
         ...SHADOWS.small,
     },
     cardHeader: {
         flexDirection: 'row',
         justifyContent: 'space-between',
         alignItems: 'center',
-        marginBottom: SPACING.lg,
+        marginBottom: SPACING.md,
     },
     cardTitle: {
         fontSize: moderateScale(16),
@@ -932,15 +773,15 @@ const getStyles = (colors) => StyleSheet.create({
         flexDirection: 'row',
         justifyContent: 'center',
         alignItems: 'center',
-        marginBottom: SPACING.xl,
-        paddingHorizontal: SPACING.lg,
+        marginBottom: SPACING.lg,
+        paddingHorizontal: SPACING.md,
     },
     ringWrapper: {
-        width: 140,
-        height: 140,
+        width: 110,
+        height: 110,
         justifyContent: 'center',
         alignItems: 'center',
-        marginRight: SPACING.xl, // Space between ring and sun icon
+        marginRight: SPACING.lg,
     },
     ringInner: {
         position: 'absolute',
@@ -948,7 +789,7 @@ const getStyles = (colors) => StyleSheet.create({
         alignItems: 'center',
     },
     ringNumber: {
-        fontSize: 40,
+        fontSize: 26,
         fontWeight: 'bold',
         color: colors.text,
     },
@@ -958,13 +799,13 @@ const getStyles = (colors) => StyleSheet.create({
         marginTop: -4,
     },
     weatherIcon: {
-        width: 60,
-        height: 60,
+        width: 48,
+        height: 48,
         // This is a placeholder for the Sun+Cloud composition
     },
     // Gradient Bar
     barContainer: {
-        marginBottom: SPACING.lg,
+        marginBottom: SPACING.md,
     },
     gradientBarWrapper: {
         height: 8,
@@ -1009,43 +850,25 @@ const getStyles = (colors) => StyleSheet.create({
         color: colors.textSecondary,
         fontSize: 13,
     },
-    // Rec Card
-    recommendationCard: {
-        backgroundColor: '#EFEBE9', // Beige/Light Grey
-        borderRadius: BORDER_RADIUS.lg,
-        padding: SPACING.lg,
-        marginBottom: SPACING.lg,
-        borderLeftWidth: 4,
-        borderLeftColor: '#8D6E63', // Brownish
-    },
-    recTitle: {
-        fontSize: 16,
-        fontWeight: 'bold',
-        color: '#3E2723',
-    },
-    recText: {
-        fontSize: 14,
-        color: '#5D4037',
-        lineHeight: 20,
-    },
+
     // Stats Grid
     statsGrid: {
         flexDirection: 'row',
         gap: SPACING.md,
-        marginBottom: SPACING.lg,
+        marginBottom: SPACING.md,
     },
     miniStatCard: {
         flex: 1,
         backgroundColor: colors.cardBackground, // USE THEME
         borderRadius: BORDER_RADIUS.lg,
-        padding: SPACING.xl,
+        padding: SPACING.md,
         alignItems: 'center',
         justifyContent: 'center',
         ...SHADOWS.small,
-        minHeight: 120,
+        minHeight: 70,
     },
     miniStatNumber: {
-        fontSize: 48,
+        fontSize: 28,
         fontWeight: 'bold',
         color: '#EF6C00', // Orange remains good
         marginBottom: 4,

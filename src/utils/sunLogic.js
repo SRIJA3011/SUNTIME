@@ -140,14 +140,12 @@ export const calculateExposureScore = (uvIndex, durationMinutes, skinType, isClo
     // Score = (EffectiveDose / SafeLimit) * 100
     // Protection reduces incoming dose, not the limit
 
-    const baseTimeLimit = getBaseTime(uvIndex) * getSkinMultiplier(skinType);
-    const protectionFactor = getProtectionFactor(isCloudy, spfLevel, clothing);
+    // Use the official Safe Time (rounded & capped) as the baseline
+    // This ensures that when the timer hits 0 (Duration = SafeTime), the score is exactly 100.
+    const safeTimeLimit = calculateSafeTime(uvIndex, skinType, isCloudy, spfLevel, clothing);
 
-    // Effective Duration (Reducing effective time if protected)
-    const effectiveDuration = durationMinutes / protectionFactor;
-
-    // If EffectiveDuration == BaseTimeLimit, Score = 100.
-    const score = (effectiveDuration / baseTimeLimit) * 100;
+    // Score = (Duration / SafeLimit) * 100
+    const score = (durationMinutes / safeTimeLimit) * 100;
     const normalizedScore = Math.round(score);
 
     // Classification
@@ -165,9 +163,8 @@ export const calculateExposureScore = (uvIndex, durationMinutes, skinType, isClo
         recommendation = 'Maintain this routine';
     }
 
-    // Raw Exposure (Standard Erythemal Dose approx proxy)
-    // Just returning effective duration as "Raw Exposure Equivalent Minutes"
-    const rawExposure = parseFloat(effectiveDuration.toFixed(1));
+    // Raw Exposure — just the actual duration
+    const rawExposure = parseFloat(durationMinutes.toFixed(1));
 
     return {
         rawExposure,

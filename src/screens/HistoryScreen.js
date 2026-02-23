@@ -14,7 +14,7 @@ import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import { BarChart } from 'react-native-chart-kit';
 import { useTheme } from '../context/ThemeContext';
 import { useAuth } from '../context/AuthContext';
-import { ArrowLeft, Clock, Sun, User, Calendar } from 'lucide-react-native';
+import { ArrowLeft, Clock, Sun, User, Calendar, MapPin, Pill } from 'lucide-react-native';
 import { COLORS, SPACING, TYPOGRAPHY, BORDER_RADIUS, SHADOWS, moderateScale, GLASS } from '../constants/theme';
 import { fetchSessions } from '../services/firestore';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -214,25 +214,46 @@ export default function HistoryScreen() {
                                                             {formatFullDate(session.date)}
                                                         </Text>
                                                     </View>
-                                                    <View style={styles.uvBadge}>
-                                                        <Sun size={12} color="#FFF" style={{ marginRight: 4 }} />
-                                                        <Text style={styles.uvBadgeText}>UV {session.uvIndex.toFixed(1)}</Text>
+
+                                                    {/* Location in Header */}
+                                                    <View style={styles.locationContainer}>
+                                                        <MapPin size={12} color={colors.textSecondary} style={{ marginRight: 4 }} />
+                                                        <Text style={styles.locationText} numberOfLines={1}>
+                                                            {session.location || 'Unknown'}
+                                                        </Text>
                                                     </View>
                                                 </View>
 
                                                 <View style={styles.divider} />
 
                                                 <View style={styles.sessionDetails}>
+                                                    {/* Time */}
                                                     <View style={styles.detailItem}>
                                                         <Clock size={16} color={colors.primary} style={{ marginBottom: 4 }} />
                                                         <Text style={styles.detailValue}>{session.duration}m</Text>
                                                         <Text style={styles.detailLabel}>Time</Text>
                                                     </View>
+
                                                     <View style={styles.verticalDivider} />
+
+                                                    {/* UV Index */}
                                                     <View style={styles.detailItem}>
-                                                        <User size={16} color={colors.textSecondary} style={{ marginBottom: 4 }} />
-                                                        <Text style={[styles.detailValue, { color: colors.textSecondary }]}>Type {session.skinType}</Text>
-                                                        <Text style={styles.detailLabel}>Skin</Text>
+                                                        <Sun size={16} color="#FF9800" style={{ marginBottom: 4 }} />
+                                                        <Text style={[styles.detailValue, { color: '#FF9800' }]}>
+                                                            {session.uvIndex ? session.uvIndex.toFixed(1) : '0.0'}
+                                                        </Text>
+                                                        <Text style={styles.detailLabel}>UV Index</Text>
+                                                    </View>
+
+                                                    <View style={styles.verticalDivider} />
+
+                                                    {/* Vitamin D */}
+                                                    <View style={styles.detailItem}>
+                                                        <Pill size={16} color="#4CAF50" style={{ marginBottom: 4 }} />
+                                                        <Text style={[styles.detailValue, { color: '#4CAF50' }]}>
+                                                            {session.vitaminD || 0}
+                                                        </Text>
+                                                        <Text style={styles.detailLabel}>IU</Text>
                                                     </View>
                                                 </View>
                                             </LinearGradient>
@@ -371,6 +392,20 @@ const getStyles = (colors, isDark) => StyleSheet.create({
         fontSize: moderateScale(11),
         fontWeight: '700',
         color: '#FFF',
+    },
+    locationContainer: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        maxWidth: '50%',
+        backgroundColor: 'rgba(0,0,0,0.03)',
+        paddingHorizontal: 8,
+        paddingVertical: 4,
+        borderRadius: 12,
+    },
+    locationText: {
+        fontSize: moderateScale(11),
+        fontWeight: '600',
+        color: colors.textSecondary,
     },
     divider: {
         height: 1,

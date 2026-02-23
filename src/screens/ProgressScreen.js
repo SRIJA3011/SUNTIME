@@ -80,8 +80,15 @@ export default function ProgressScreen() {
 
     useFocusEffect(
         React.useCallback(() => {
-            if (user) loadProgress();
-        }, [user, userProfile])
+            if (user) {
+                // Small delay to ensure any Firestore writes from stopTimer have settled
+                const timer = setTimeout(() => {
+                    loadProgress();
+                    fetchCurrentUV();
+                }, 500);
+                return () => clearTimeout(timer);
+            }
+        }, [user])
     );
 
     const loadProgress = async () => {
@@ -118,53 +125,26 @@ export default function ProgressScreen() {
                 const duration = log.exposureTime || log.duration || 0;
                 todayMins += duration;
 
-                // Use saved completion score if available, otherwise estimate
+                // Use saved score (calculated at session time with correct UV/SPF)
                 if (log.exposureScore !== undefined) {
                     totalScore += log.exposureScore;
                 } else {
-                    // Consistent calculation for legacy logs
-                    // Defaulting to conservative assumptions if data missing
+                    // Legacy sessions without saved score — estimate
                     const uv = log.uvIndex || 0;
-                    const durationMap = log.exposureTime || log.duration || 0;
-                    const skin = log.skinType || currentSkinType; // Use log's skin type or current user's
+                    const skin = log.skinType || currentSkinType;
                     const scoreData = calculateExposureScore(
-                        uv,
-                        durationMap,
-                        skin,
-                        false, // Assume no clouds if unknown
-                        false  // Assume no sunscreen if unknown
+                        uv, duration, skin, false, false
                     );
                     totalScore += scoreData.score;
                 }
             });
 
-            setTodayMinutes(todayMins);
-            setExposureScore(Math.round(totalScore));
 
-            // Calculate weekly streak (consecutive days with sessions)
-            let streak = 0;
-            let checkDate = new Date(today);
-            for (let i = 0; i < 7; i++) {
-                const dayLogs = logs.filter(log => {
-                    const logDate = new Date(log.date);
-                    const logDay = new Date(logDate.getFullYear(), logDate.getMonth(), logDate.getDate());
-                    return logDay.getTime() === checkDate.getTime();
-                });
-                if (dayLogs.length > 0) {
-                    streak++;
-                } else if (i > 0) { // Allow today to be empty if streak continues from yesterday
-                    // Wait, standard streak logic: if today empty, streak is yesterday's streak?
-                    // If I haven't done it TODAY, is my streak 5 or 0? 
-                    // Usually 5 until day ends. 
-                    // But here we check past 7 days.
-                    // Simple logic: consecutive days going back from Yesterday (if today empty) or Today (if today not empty).
-                    break;
-                }
-                checkDate.setDate(checkDate.getDate() - 1);
-            }
-            // Better streak logic exists in firestore.js getSessionStats, let's trust that logic?
-            // Actually, I'll stick to the loop but allow today to be skipped.
-            // Re-impl simple loop:
+            setTodayMinutes(todayMins);
+            // Cap at 100 — timer completion saves 100, never show more than that
+            setExposureScore(Math.min(Math.round(totalScore), 100));
+
+            // Calculate streak (consecutive days going back from today/yesterday)
             let s = 0;
             let date = new Date(today);
             // Check today
@@ -333,7 +313,7 @@ export default function ProgressScreen() {
         }
     };
 
-    const recommendedDaily = 30;
+
 
     // Score Helpers
     const getScoreInfo = (score) => {

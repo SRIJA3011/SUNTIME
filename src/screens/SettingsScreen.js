@@ -108,10 +108,6 @@ export default function SettingsScreen({ navigation }) {
         }
     };
 
-    // ... (Handlers kept same logic, just purely UI refactor) ...
-    // To save lines, I'll keep the logic handlers concise or assume they are unchanged if not shown, 
-    // but here I need to replace the whole file content effectively to ensure styles are applied.
-    // Copying logic handlers...
 
     const handleSetManualUV = async () => {
         const uvValue = parseFloat(manualUV);

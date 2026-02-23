@@ -243,10 +243,14 @@ export const completeSetup = async () => {
  */
 export const saveDefaultPreferences = async (preferences) => {
     try {
-        const { sunscreen, cloudy } = preferences;
+        const { sunscreen, cloudy, spfLevel } = preferences;
+        const current = await getDefaultPreferences();
+
         await AsyncStorage.setItem('default_preferences', JSON.stringify({
-            sunscreen: sunscreen !== undefined ? sunscreen : false,
-            cloudy: cloudy !== undefined ? cloudy : false,
+            ...current,
+            sunscreen: sunscreen !== undefined ? sunscreen : current.sunscreen,
+            cloudy: cloudy !== undefined ? cloudy : current.cloudy,
+            spfLevel: spfLevel !== undefined ? spfLevel : current.spfLevel,
         }));
         return true;
     } catch (error) {

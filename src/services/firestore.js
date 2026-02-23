@@ -283,14 +283,15 @@ export const updateUserProfilePic = async (uid, profileImageUrl) => {
  * @param {string} uid - Firebase Auth UID
  * @returns {object} Result with success status
  */
-export const markSetupCompleted = async (uid) => {
+export const markSetupCompleted = async (uid, fallbackData = {}) => {
     try {
         if (!uid) return { success: false };
 
         const userRef = doc(db, USERS_COLLECTION, uid);
         await setDoc(userRef, {
             setupCompleted: true,
-            updatedAt: new Date().toISOString()
+            updatedAt: new Date().toISOString(),
+            ...fallbackData
         }, { merge: true });
 
         return { success: true };
@@ -397,22 +398,22 @@ export const saveSessionToFirestore = async (uid, sessionData) => {
         const sessionsRef = collection(db, SESSIONS_COLLECTION);
         console.log(`[DEBUG] Saving new session for UID: ${uid}`);
 
-        // Calculate Normalized Score
-        // Support both new (spfLevel) and legacy (hasSunscreen) data formats
-
+        // Use pre-calculated score if provided, otherwise calculate as fallback
         const isCloudy = sessionData.isCloudy || false;
         const spfLevel = sessionData.spfLevel || (sessionData.hasSunscreen ? 30 : 0);
         const clothingData = sessionData.clothing || {};
         const duration = sessionData.duration || sessionData.exposureTime || 0;
 
-        const scoreData = calculateExposureScore(
-            sessionData.uvIndex || 0,
-            duration,
-            sessionData.skinType || 3,
-            isCloudy,
-            spfLevel,
-            clothingData
-        );
+        const scoreData = sessionData.exposureScore !== undefined
+            ? { score: sessionData.exposureScore, rawExposure: sessionData.rawExposure || duration, status: sessionData.exposureStatus || 'Low', recommendation: sessionData.recommendation || '' }
+            : calculateExposureScore(
+                sessionData.uvIndex || 0,
+                duration,
+                sessionData.skinType || 3,
+                isCloudy,
+                spfLevel,
+                clothingData
+            );
 
         await addDoc(sessionsRef, {
             userId: uid,
@@ -424,7 +425,11 @@ export const saveSessionToFirestore = async (uid, sessionData) => {
             spfLevel,
             clothing: clothingData,
 
-            // New Normalized Data
+            // Location & Vitamin D
+            location: sessionData.location || null,
+            vitaminD: sessionData.vitaminD || 0,
+
+            // Normalized Score Data
             rawExposure: scoreData.rawExposure,
             exposureScore: scoreData.score,
             exposureStatus: scoreData.status,

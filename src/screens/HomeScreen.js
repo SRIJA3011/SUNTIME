@@ -11,7 +11,9 @@ import {
     BackHandler,
     ToastAndroid,
     Platform,
-    AppState
+    AppState,
+    Modal,
+    TouchableWithoutFeedback
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useFocusEffect } from '@react-navigation/native';
@@ -37,18 +39,19 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { useTheme } from '../context/ThemeContext';
 import { SPACING, TYPOGRAPHY, BORDER_RADIUS, SHADOWS, moderateScale, GRADIENTS, COLORS } from '../constants/theme';
 
-import { saveSessionToFirestore, checkDailySessionLimit, updateDailySession, fetchSessions } from '../services/firestore';
+import { saveSessionToFirestore, checkDailySessionLimit, updateDailySession, fetchSessions, savePreferences } from '../services/firestore';
 import { auth } from '../config/firebase';
 import {
     getUserSettings,
     getManualUV,
     getDefaultPreferences,
+    saveDefaultPreferences,
     getActiveTimer,
     setActiveTimer,
     clearActiveTimer
 } from '../utils/storage';
 import { calculateSafeTime, getUVCategory, calculateExposureScore } from '../utils/sunLogic';
-import { getVitDMinutesNeeded, getVitDRemaining } from '../utils/vitaminDCalculator';
+import { getVitDMinutesNeeded, getVitDRemaining, calculateSessionIU } from '../utils/vitaminDCalculator';
 import { getSmartRecommendation } from '../utils/smartRecommendations';
 
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -112,6 +115,7 @@ export default function HomeScreen({ navigation }) {
 
     // Modal state
     const [showWhatsNew, setShowWhatsNew] = useState(false);
+    const [showSpfModal, setShowSpfModal] = useState(false);
 
     // Timer logic
     const [timeLeft, setTimeLeft] = useState(1800);
@@ -119,69 +123,110 @@ export default function HomeScreen({ navigation }) {
     const [hasStarted, setHasStarted] = useState(false);
     const [isSessionComplete, setIsSessionComplete] = useState(false);
     const [endTimestamp, setEndTimestamp] = useState(null);
+    const startTimestampRef = useRef(null);
     const intervalRef = useRef(null);
     const notificationIdRef = useRef(null);
+
+    // Vitamin D IU accumulator — tracks IU produced per-second using LIVE UV
+    // This ensures correct IU even when UV changes mid-session
+    const accumulatedIURef = useRef(0);
+    const uvIndexRef = useRef(null);
+    const skinTypeRef = useRef(3);
 
     // Daily Limit State
     const [isDailyLimitReached, setIsDailyLimitReached] = useState(false);
     const [hourlyUV, setHourlyUV] = useState([]);
     const [vitDInfo, setVitDInfo] = useState(null);
+    const [exposureScore, setExposureScore] = useState(0);
 
-    // Check Daily Limit based on Exposure Score
-    useFocusEffect(
-        useCallback(() => {
-            const checkDailyScore = async () => {
-                if (!auth.currentUser) return;
-                try {
-                    const logs = await fetchSessions(auth.currentUser.uid);
-                    if (!logs) return;
-
+    // Check Daily Limit based on Exposure Score AND persisted session flag
+    const checkDailyScore = useCallback(async () => {
+        if (!auth.currentUser) return;
+        try {
+            // 1. Check persisted daily limit flag FIRST (survives tab switches)
+            const dailyCheck = await checkDailySessionLimit(auth.currentUser.uid);
+            if (!dailyCheck.allowed) {
+                setIsDailyLimitReached(true);
+                // Still calculate Vitamin D and session stats for display
+                const logs = await fetchSessions(auth.currentUser.uid);
+                if (logs) {
                     const now = new Date();
                     const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-
-                    const todaySessions = logs.filter(log => {
+                    let todayMins = 0;
+                    logs.filter(log => {
                         const logDate = new Date(log.date);
                         const logDay = new Date(logDate.getFullYear(), logDate.getMonth(), logDate.getDate());
                         return logDay.getTime() === today.getTime();
-                    });
-
-                    let totalScore = 0;
-                    let todayMins = 0;
-
-                    todaySessions.forEach(log => {
+                    }).forEach(log => {
                         todayMins += (log.exposureTime || log.duration || 0);
-                        if (log.exposureScore !== undefined) {
-                            totalScore += log.exposureScore;
-                        } else {
-                            const scoreData = calculateExposureScore(
-                                log.uvIndex || 0,
-                                log.exposureTime || log.duration || 0,
-                                log.skinType || skinType,
-                                log.isCloudy || false,
-                                log.spfLevel || (log.hasSunscreen ? 30 : 0)
-                            );
-                            totalScore += scoreData.score;
-                        }
                     });
-
-                    if (Math.round(totalScore) >= 100) {
-                        setIsDailyLimitReached(true);
-                    } else {
-                        setIsDailyLimitReached(false);
-                    }
-
-                    // Vitamin D Optimizer
                     if (uvIndex != null) {
                         const vitDNeeded = getVitDMinutesNeeded(uvIndex, skinType);
                         const vitDRemain = getVitDRemaining(vitDNeeded.minutesNeeded, todayMins);
                         setVitDInfo({ ...vitDNeeded, ...vitDRemain });
                     }
-                } catch (error) {
-                    console.error("Error checking daily limit:", error);
                 }
-            };
+                return; // Don't recalculate - Firestore says we're done for today
+            }
+
+            // 2. If Firestore flag not set, calculate from session scores
+            const logs = await fetchSessions(auth.currentUser.uid);
+            if (!logs) return;
+
+            const now = new Date();
+            const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+
+            const todaySessions = logs.filter(log => {
+                const logDate = new Date(log.date);
+                const logDay = new Date(logDate.getFullYear(), logDate.getMonth(), logDate.getDate());
+                return logDay.getTime() === today.getTime();
+            });
+
+            let totalScore = 0;
+            let todayMins = 0;
+
+            todaySessions.forEach(log => {
+                todayMins += (log.exposureTime || log.duration || 0);
+                if (log.exposureScore !== undefined) {
+                    totalScore += log.exposureScore;
+                } else {
+                    // Legacy sessions without saved score — estimate
+                    const scoreData = calculateExposureScore(
+                        log.uvIndex || 0,
+                        log.exposureTime || log.duration || 0,
+                        log.skinType || skinType,
+                        log.isCloudy || false,
+                        log.spfLevel || (log.hasSunscreen ? 30 : 0)
+                    );
+                    totalScore += scoreData.score;
+                }
+            });
+
+            // Cap score at 100 — completing the timer = 100, never more
+            totalScore = Math.min(Math.round(totalScore), 100);
+            setExposureScore(totalScore);
+
+            if (totalScore >= 100 || todayMins >= safeMinutes) {
+                setIsDailyLimitReached(true);
+            } else {
+                setIsDailyLimitReached(false);
+            }
+
+            // Vitamin D Optimizer
+            if (uvIndex != null) {
+                const vitDNeeded = getVitDMinutesNeeded(uvIndex, skinType);
+                const vitDRemain = getVitDRemaining(vitDNeeded.minutesNeeded, todayMins);
+                setVitDInfo({ ...vitDNeeded, ...vitDRemain });
+            }
+        } catch (error) {
+            console.error("Error checking daily limit:", error);
+        }
+    }, [auth.currentUser, uvIndex, skinType, safeMinutes]);
+
+    useFocusEffect(
+        useCallback(() => {
             checkDailyScore();
-        }, [skinType]) // Re-check if skinType changes, though usually static per session
+        }, [checkDailyScore])
     );
 
     // Animation values
@@ -235,21 +280,32 @@ export default function HomeScreen({ navigation }) {
     };
 
     // Fetch UV + Weather + City + Hourly UV
+    // Fetch UV + Weather + City + Hourly UV
     const fetchWeatherAndUV = async (latitude, longitude) => {
-        try {
-            const url = `https://api.open-meteo.com/v1/forecast?latitude=${latitude}&longitude=${longitude}&current=uv_index,temperature_2m,weather_code,wind_speed_10m,relative_humidity_2m&hourly=uv_index&daily=precipitation_probability_max&timezone=auto`;
-            const response = await fetch(url);
-            const data = await response.json();
+        let cityName = 'Unknown Location';
+        let weatherDataResult = null;
 
-            let cityName = 'Unknown Location';
-            try {
-                const addresses = await Location.reverseGeocodeAsync({ latitude, longitude });
-                if (addresses && addresses.length > 0) {
-                    cityName = addresses[0].city || addresses[0].subregion || addresses[0].region || 'Unknown Location';
-                }
-            } catch (geoError) {
-                console.warn('Geocoding failed:', geoError);
+        // 1. Geocoding (Independent of Weather API)
+        try {
+            const addresses = await Location.reverseGeocodeAsync({ latitude, longitude });
+            if (addresses && addresses.length > 0) {
+                const addr = addresses[0];
+                // Try specific to general
+                cityName = addr.city || addr.subregion || addr.region || addr.country || 'Unknown Location';
             }
+        } catch (geoError) {
+            console.warn('Geocoding failed:', geoError);
+        }
+
+        // 2. Weather Fetching (with 10s timeout)
+        try {
+            const controller = new AbortController();
+            const timeoutId = setTimeout(() => controller.abort(), 10000);
+
+            const url = `https://api.open-meteo.com/v1/forecast?latitude=${latitude}&longitude=${longitude}&current=uv_index,temperature_2m,weather_code,wind_speed_10m,relative_humidity_2m&hourly=uv_index&daily=precipitation_probability_max&timezone=auto`;
+            const response = await fetch(url, { signal: controller.signal });
+            clearTimeout(timeoutId);
+            const data = await response.json();
 
             if (data.current) {
                 // Process hourly UV for today
@@ -260,21 +316,38 @@ export default function HomeScreen({ navigation }) {
                         .filter(h => h.hour >= 6 && h.hour <= 20)
                         .slice(0, 15);
                 }
-                return {
+
+                weatherDataResult = {
                     uv: data.current.uv_index,
                     temp: data.current.temperature_2m,
                     code: data.current.weather_code,
                     windSpeed: data.current.wind_speed_10m,
                     humidity: data.current.relative_humidity_2m,
                     rainChance: data.daily?.precipitation_probability_max?.[0] || 0,
-                    city: cityName,
                     hourlyUV: hourlyData,
                 };
             }
-            return null;
         } catch (error) {
-            console.error('Error fetching weather data:', error);
-            return null;
+            console.warn('Weather fetch unavailable (using defaults):', error.message);
+            // Fallback weather will be used below
+        }
+
+        // 3. Return Combined Result
+        if (weatherDataResult) {
+            return { ...weatherDataResult, city: cityName };
+        } else {
+            // If API failed but we have a city, return fallback weather so we don't lose the city
+            return {
+                uv: 5, // Default safety
+                temp: 25,
+                code: 0,
+                windSpeed: 0,
+                humidity: 0,
+                rainChance: 0,
+                city: cityName,
+                hourlyUV: [],
+                isFallback: true
+            };
         }
     };
 
@@ -306,6 +379,13 @@ export default function HomeScreen({ navigation }) {
                 const activeTimer = await getActiveTimer();
                 if (activeTimer && activeTimer.endTimestamp) {
                     const now = Date.now();
+
+                    // Stale timer guard — same as restoreTimer
+                    if (activeTimer.savedAt && (now - activeTimer.savedAt) > 24 * 60 * 60 * 1000) {
+                        await clearActiveTimer();
+                        return;
+                    }
+
                     const remaining = Math.max(0, Math.ceil((activeTimer.endTimestamp - now) / 1000));
                     if (remaining > 0) {
                         setEndTimestamp(activeTimer.endTimestamp);
@@ -358,16 +438,29 @@ export default function HomeScreen({ navigation }) {
         initializeData();
         const restoreTimer = async () => {
             const activeTimer = await getActiveTimer();
-            if (activeTimer) {
-                if (activeTimer.endTimestamp > Date.now()) {
-                    setEndTimestamp(activeTimer.endTimestamp);
-                    notificationIdRef.current = activeTimer.notificationId;
-                    setHasStarted(true);
-                    setIsActive(true);
-                } else {
-                    await clearActiveTimer();
-                    setTimeout(() => handleTimerComplete(), 500);
-                }
+            if (!activeTimer || !activeTimer.endTimestamp) return;
+
+            const now = Date.now();
+
+            // Safety check: if timer state is stale (saved > 24 hours ago), discard it.
+            // This catches cases where stopTimer cleared the state but the app was killed
+            // before the async write completed.
+            if (activeTimer.savedAt && (now - activeTimer.savedAt) > 24 * 60 * 60 * 1000) {
+                await clearActiveTimer();
+                return;
+            }
+
+            if (activeTimer.endTimestamp > now) {
+                // Timer is still running — restore it
+                setEndTimestamp(activeTimer.endTimestamp);
+                startTimestampRef.current = activeTimer.endTimestamp - (safeMinutes * 60 * 1000);
+                notificationIdRef.current = activeTimer.notificationId;
+                setHasStarted(true);
+                setIsActive(true);
+            } else {
+                // Timer has expired while app was closed — complete it
+                await clearActiveTimer();
+                setTimeout(() => handleTimerComplete(), 500);
             }
         };
         restoreTimer();
@@ -382,12 +475,33 @@ export default function HomeScreen({ navigation }) {
     useEffect(() => {
         if (uvIndex !== null && skinType !== null) {
             const newSafeTime = calculateSafeTime(uvIndex, skinType, isCloudy, spfLevel);
-            setSafeMinutes(newSafeTime);
-            if (!hasStarted && !isActive) {
+
+            // "500 IQ" Logic: Dynamic Time Scaling
+            // If UV changes (e.g. 15min limit -> 30min limit), safely scale the REMAINING time.
+            // This ensures we track "Exposure %" consistent with the user's request.
+            if (safeMinutes > 0 && timeLeft > 0) {
+                const oldTotalSeconds = safeMinutes * 60;
+                const ratioRemaining = timeLeft / oldTotalSeconds;
+
+                // New time left = same % of the NEW limit
+                const newTimeLeft = Math.round(newSafeTime * 60 * ratioRemaining);
+
+                console.log(`[DYNAMIC_TIMER] SafeTime: ${safeMinutes} -> ${newSafeTime}m. Ratio: ${ratioRemaining.toFixed(2)}. TimeLeft: ${timeLeft} -> ${newTimeLeft}s`);
+
+                setTimeLeft(newTimeLeft);
+
+                // If running, update the end timestamp immediately so the countdown jumps smoothly
+                if (isActive) {
+                    setEndTimestamp(Date.now() + (newTimeLeft * 1000));
+                }
+            } else if (!hasStarted && !isActive) {
+                // If never started/reset, just set to full new time
                 setTimeLeft(newSafeTime * 60);
             }
+
+            setSafeMinutes(newSafeTime);
         }
-    }, [uvIndex, skinType, isCloudy, spfLevel, hasStarted]);
+    }, [uvIndex, skinType, isCloudy, spfLevel]); // Removed hasStarted/safeMinutes/timeLeft deps to avoid loops, relying on ref/scope
 
     // Sunscreen Reapply Timer Effect
     useEffect(() => {
@@ -409,11 +523,26 @@ export default function HomeScreen({ navigation }) {
         };
     }, [reapplyEndTimestamp]);
 
+    // Keep refs in sync with latest state (so the interval reads fresh values)
+    useEffect(() => { uvIndexRef.current = uvIndex; }, [uvIndex]);
+    useEffect(() => { skinTypeRef.current = skinType; }, [skinType]);
+
     useEffect(() => {
         if (isActive && endTimestamp) {
             intervalRef.current = setInterval(() => {
                 const remaining = Math.max(0, Math.ceil((endTimestamp - Date.now()) / 1000));
                 setTimeLeft(remaining);
+
+                // Accumulate Vitamin D IU using LIVE UV (reads ref, not stale closure)
+                const currentUV = uvIndexRef.current || 0;
+                const currentSkin = skinTypeRef.current || 3;
+                if (currentUV >= 2) {
+                    const iuRates = { 1: 100, 2: 77, 3: 56, 4: 40, 5: 29, 6: 22 };
+                    const baseRate = iuRates[currentSkin] || 56;
+                    const iuPerSecond = (baseRate * (currentUV / 3)) / 60;
+                    accumulatedIURef.current += iuPerSecond;
+                }
+
                 if (remaining <= 0) {
                     if (intervalRef.current) clearInterval(intervalRef.current);
                     handleTimerComplete();
@@ -429,54 +558,62 @@ export default function HomeScreen({ navigation }) {
 
     const initializeData = async () => {
         try {
+            setLoading(true);
+
+            // 1. Setup User Settings & Preferences
             const settings = await getUserSettings();
             setSkinType(settings.skinType || 3);
 
             const prefs = await getDefaultPreferences();
-            if (prefs.spfLevel) {
+            if (prefs.spfLevel !== undefined && prefs.spfLevel !== null) {
                 setSpfLevel(prefs.spfLevel);
             } else if (prefs.sunscreen === true) {
-                setSpfLevel(30); // Legacy fallback
+                setSpfLevel(30);
             }
 
+            // 2. Fetch Location & Weather (Prioritize this to populate City)
+            let fetchedWeather = null;
+            const { status } = await Location.requestForegroundPermissionsAsync();
+            await requestNotificationPermissions();
+
+            if (status === 'granted') {
+                try {
+                    const currentLocation = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
+                    fetchedWeather = await fetchWeatherAndUV(currentLocation.coords.latitude, currentLocation.coords.longitude);
+
+                    if (fetchedWeather) {
+                        setUvIndex(fetchedWeather.uv);
+                        if (fetchedWeather.hourlyUV) setHourlyUV(fetchedWeather.hourlyUV);
+                        setWeatherData({
+                            city: fetchedWeather.city,
+                            temperature: fetchedWeather.temp,
+                            condition: getWeatherCondition(fetchedWeather.code),
+                            uvIndex: fetchedWeather.uv,
+                            windSpeed: fetchedWeather.windSpeed, // Fixed typo windSpeed vs wind_speed
+                            humidity: fetchedWeather.humidity,
+                            rainChance: fetchedWeather.rainChance
+                        });
+                    }
+                } catch (locError) {
+                    console.log('Location fetch error:', locError);
+                }
+            } else {
+                setUvIndex(5); // Default if no permission
+            }
+
+            // 3. Check & Apply Manual UV Override (Takes precedence over fetched UV)
             const manualUV = await getManualUV();
             if (manualUV !== null && manualUV !== undefined) {
                 setUvIndex(manualUV);
                 setIsManualData(true);
-                setLoading(false);
-                return;
-            }
-            setIsManualData(false);
-
-            const { status } = await Location.requestForegroundPermissionsAsync();
-            await requestNotificationPermissions();
-
-            if (status !== 'granted') {
-                Alert.alert('Location Permission Required');
-                setUvIndex(5);
-                setLoading(false);
-                return;
-            }
-
-            const currentLocation = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
-            const weather = await fetchWeatherAndUV(currentLocation.coords.latitude, currentLocation.coords.longitude);
-
-            if (weather) {
-                setUvIndex(weather.uv);
-                if (weather.hourlyUV) setHourlyUV(weather.hourlyUV);
-                setWeatherData({
-                    city: weather.city,
-                    temperature: weather.temp,
-                    condition: getWeatherCondition(weather.code),
-                    uvIndex: weather.uv,
-                    windSpeed: weather.windSpeed,
-                    humidity: weather.humidity,
-                    rainChance: weather.rainChance
-                });
             } else {
-                if (Platform.OS === 'android') ToastAndroid.show('Could not fetch data.', ToastAndroid.LONG);
-                setUvIndex(5);
+                setIsManualData(false);
+                // If fetch failed and no manual UV, ensure safe default
+                if (!fetchedWeather && status !== 'granted') {
+                    setUvIndex(5);
+                }
             }
+
             setLoading(false);
         } catch (error) {
             console.error('Error initializing data:', error);
@@ -499,21 +636,44 @@ export default function HomeScreen({ navigation }) {
         } catch (e) { }
 
         if (auth.currentUser) {
-            const scoreData = calculateExposureScore(uvIndex, safeMinutes, skinType, isCloudy, spfLevel);
-            await saveSessionToFirestore(auth.currentUser.uid, {
-                uvIndex,
-                duration: safeMinutes,
-                exposureTime: safeMinutes,
-                skinType,
-                isCloudy,
-                spfLevel,
-                exposureScore: scoreData.score,
-                date: new Date().toISOString(),
-            });
-            await updateDailySession(auth.currentUser.uid);
-            setIsDailyLimitReached(true);
-            await updateDailyNotification();
-            Alert.alert("Daily Limit Reached", "Your sun exposure session for today is finished.", [{ text: "OK" }]);
+            try {
+                // Timer completed fully → duration IS the safe limit
+                const duration = safeMinutes;
+
+                // Timer completed = 100% of safe time used. Score IS 100. ALWAYS.
+                setExposureScore(100);
+                const sessionIU = accumulatedIURef.current > 0
+                    ? Math.round(accumulatedIURef.current)
+                    : calculateSessionIU(duration, uvIndex, skinType);
+                const sessionLocation = weatherData?.city || 'Unknown Location';
+
+                await saveSessionToFirestore(auth.currentUser.uid, {
+                    uvIndex: uvIndex || 0,
+                    duration,
+                    exposureTime: duration,
+                    skinType,
+                    isCloudy,
+                    spfLevel,
+                    exposureScore: 100,
+                    vitaminD: sessionIU,
+                    location: sessionLocation,
+                    date: new Date().toISOString(),
+                });
+                startTimestampRef.current = null;
+
+                // Timer completing = all safe time used. ALWAYS mark daily limit reached.
+                await updateDailySession(auth.currentUser.uid);
+                setIsDailyLimitReached(true);
+                await checkDailyScore();
+                await updateDailyNotification();
+            } catch (err) {
+                console.error('[TIMER_COMPLETE] Save error:', err);
+            }
+            Alert.alert(
+                'Daily Limit Reached ☀️',
+                'Your safe sun exposure for today is complete. Stay protected and come back tomorrow!',
+                [{ text: 'OK' }]
+            );
         }
     };
 
@@ -522,7 +682,10 @@ export default function HomeScreen({ navigation }) {
             Alert.alert("Daily Limit Reached", "Your sun exposure session for today is finished.");
             return;
         }
-        const endTime = Date.now() + (timeLeft * 1000);
+        const now = Date.now();
+        const endTime = now + (timeLeft * 1000);
+        startTimestampRef.current = now;
+        accumulatedIURef.current = 0; // Reset IU accumulator for new session
         setEndTimestamp(endTime);
         setIsActive(true);
         setHasStarted(true);
@@ -538,12 +701,61 @@ export default function HomeScreen({ navigation }) {
 
     const stopTimer = async () => {
         setIsActive(false);
-        setEndTimestamp(null);
+        if (intervalRef.current) clearInterval(intervalRef.current);
+
+        // CRITICAL: Clear persisted timer state FIRST
         await clearActiveTimer();
         if (notificationIdRef.current) {
             await cancelNotification(notificationIdRef.current);
             notificationIdRef.current = null;
         }
+
+        // Calculate elapsed time from timeLeft (BULLETPROOF — no refs needed)
+        // safeMinutes=12, timer shows 9:00 remaining → elapsed = 12*60 - 540 = 180s = 3min
+        const totalSeconds = safeMinutes * 60;
+        const elapsedSeconds = totalSeconds - timeLeft;
+        const elapsedMinutes = Math.max(1, Math.round(elapsedSeconds / 60));
+        const duration = Math.min(elapsedMinutes, safeMinutes);
+
+        // Score: (elapsed / safe) * 100
+        // 3min / 12min = 25%
+        const score = safeMinutes > 0
+            ? Math.min(Math.round((duration / safeMinutes) * 100), 100)
+            : 0;
+
+        console.log(`[STOP] timeLeft=${timeLeft}s, safeMinutes=${safeMinutes}, elapsed=${elapsedSeconds}s (${elapsedMinutes}min), score=${score}`);
+
+        // Save to Firestore (always — don't gate on startTimestampRef)
+        if (auth.currentUser && duration >= 1) {
+            try {
+                const sessionIU = accumulatedIURef.current > 0
+                    ? Math.round(accumulatedIURef.current)
+                    : calculateSessionIU(duration, uvIndex, skinType);
+                const sessionLocation = weatherData?.city || 'Unknown Location';
+
+                const saved = await saveSessionToFirestore(auth.currentUser.uid, {
+                    uvIndex: uvIndex || 0,
+                    duration,
+                    exposureTime: duration,
+                    skinType,
+                    isCloudy,
+                    spfLevel,
+                    exposureScore: score,
+                    vitaminD: sessionIU,
+                    location: sessionLocation,
+                    date: new Date().toISOString(),
+                });
+                console.log(`[STOP] Firestore save ${saved ? 'OK' : 'FAILED'}, score=${score}, duration=${duration}`);
+                await checkDailyScore();
+            } catch (err) {
+                console.error('[STOP] Save error:', err);
+            }
+        } else {
+            console.log(`[STOP] SKIP: user=${!!auth.currentUser}, duration=${duration}`);
+        }
+
+        startTimestampRef.current = null;
+        setEndTimestamp(null);
     };
 
     const resetTimer = async () => {
@@ -551,6 +763,7 @@ export default function HomeScreen({ navigation }) {
         setEndTimestamp(null);
         setHasStarted(false);
         setIsSessionComplete(false);
+        accumulatedIURef.current = 0; // Reset IU accumulator
         await clearActiveTimer();
         setTimeLeft(safeMinutes * 60);
         if (notificationIdRef.current) {
@@ -707,7 +920,7 @@ export default function HomeScreen({ navigation }) {
                     </View>
                 </View>
 
-                {/* 5.1 Environment Toggle */}
+                {/* 5.1 Environment Toggles */}
                 <View style={styles.togglesRow}>
                     <TouchableOpacity
                         style={[styles.toggleButton, isCloudy && styles.toggleButtonActive]}
@@ -716,42 +929,101 @@ export default function HomeScreen({ navigation }) {
                     >
                         <Text style={[styles.toggleButtonText, isCloudy && { color: '#FF6F00' }]}>☁️ Cloudy</Text>
                     </TouchableOpacity>
+                    <TouchableOpacity
+                        style={[styles.toggleButton, spfLevel > 0 && styles.toggleButtonActive]}
+                        onPress={() => setShowSpfModal(true)}
+                        disabled={isActive}
+                    >
+                        <Text style={[styles.toggleButtonText, spfLevel > 0 && { color: '#FF6F00' }]}>
+                            🧴 {spfLevel > 0 ? `SPF ${spfLevel === 100 ? '50+' : spfLevel}` : 'Sunscreen'}
+                        </Text>
+                    </TouchableOpacity>
                 </View>
 
-                {/* 5.2 SPF Selector */}
-                <View style={styles.spfSection}>
-                    <Text style={styles.spfSectionTitle}>🧴 SUNSCREEN SPF</Text>
-                    <View style={styles.spfRow}>
-                        {[0, 15, 30, 50, 100].map(spf => {
-                            const isSelected = spfLevel === spf;
-                            const label = spf === 0 ? 'None' : spf === 100 ? '50+' : `SPF ${spf}`;
-                            return (
-                                <TouchableOpacity
-                                    key={spf}
-                                    style={[styles.spfChip, isSelected && styles.spfChipActive]}
-                                    onPress={() => {
-                                        setSpfLevel(spf);
-                                        if (spf > 0 && !reapplyEndTimestamp) {
-                                            setReapplyEndTimestamp(Date.now() + 7200000);
-                                            setReapplyTimeLeft(7200);
-                                        } else if (spf === 0) {
-                                            setReapplyEndTimestamp(null);
-                                            setReapplyTimeLeft(null);
-                                        }
-                                    }}
-                                    disabled={isActive}
-                                >
-                                    <Text style={[styles.spfChipText, isSelected && styles.spfChipTextActive]}>{label}</Text>
-                                </TouchableOpacity>
-                            );
-                        })}
-                    </View>
-                    {spfLevel > 0 && (
-                        <Text style={styles.spfHint}>
-                            Effective protection: ~{Math.round(Math.sqrt(spfLevel) * 10) / 10}× (Beer-Lambert adjusted)
-                        </Text>
-                    )}
-                </View>
+                {/* SPF Selection Modal (Standard Fancy Look) */}
+                <Modal
+                    visible={showSpfModal}
+                    transparent
+                    animationType="fade"
+                    onRequestClose={() => setShowSpfModal(false)}
+                >
+                    <TouchableWithoutFeedback onPress={() => setShowSpfModal(false)}>
+                        <View style={styles.spfModalOverlay}>
+                            <TouchableWithoutFeedback onPress={() => { }}>
+                                <View style={styles.spfModalContent}>
+                                    <View style={styles.spfModalHeader}>
+                                        <Text style={styles.spfModalTitle}>Select Sunscreen SPF</Text>
+                                        <Text style={styles.spfModalSubtitle}>
+                                            Choose your protection level to update safe exposure limits.
+                                        </Text>
+                                    </View>
+
+                                    <View style={styles.spfOptionList}>
+                                        {[
+                                            { value: 0, label: 'No Sunscreen', desc: 'Standard exposure time' },
+                                            { value: 15, label: 'SPF 15', effective: '~3.9x protection' },
+                                            { value: 30, label: 'SPF 30', effective: '~5.5x protection' },
+                                            { value: 50, label: 'SPF 50', effective: '~7.1x protection' },
+                                            { value: 100, label: 'SPF 50+', effective: '~10x protection' },
+                                        ].map((item, index) => {
+                                            const isSelected = spfLevel === item.value;
+                                            return (
+                                                <TouchableOpacity
+                                                    key={item.value}
+                                                    style={[
+                                                        styles.spfOptionRow,
+                                                        isSelected && styles.spfOptionRowSelected,
+                                                        index !== 4 && styles.spfOptionBorder // separator
+                                                    ]}
+                                                    onPress={async () => {
+                                                        const newVal = item.value;
+                                                        setSpfLevel(newVal);
+                                                        if (newVal > 0 && !reapplyEndTimestamp) {
+                                                            setReapplyEndTimestamp(Date.now() + 7200000);
+                                                            setReapplyTimeLeft(7200);
+                                                        } else if (newVal === 0) {
+                                                            setReapplyEndTimestamp(null);
+                                                            setReapplyTimeLeft(null);
+                                                        }
+                                                        setShowSpfModal(false);
+
+                                                        // Persist Changes
+                                                        const isSunscreenOn = newVal > 0;
+                                                        await saveDefaultPreferences({ spfLevel: newVal, sunscreen: isSunscreenOn });
+                                                        if (auth.currentUser) {
+                                                            await savePreferences(auth.currentUser.uid, { spfLevel: newVal, sunscreen: isSunscreenOn });
+                                                        }
+                                                    }}
+                                                >
+                                                    <View style={styles.spfOptionTextContainer}>
+                                                        <Text style={[styles.spfOptionLabel, isSelected && { color: colors.primary }]}>
+                                                            {item.label}
+                                                        </Text>
+                                                        <Text style={styles.spfOptionDesc}>
+                                                            {item.value === 0 ? item.desc : `Effective: ${item.effective}`}
+                                                        </Text>
+                                                    </View>
+
+                                                    {/* Radio Button */}
+                                                    <View style={[styles.radioButton, isSelected && styles.radioButtonSelected]}>
+                                                        {isSelected && <View style={styles.radioButtonInner} />}
+                                                    </View>
+                                                </TouchableOpacity>
+                                            );
+                                        })}
+                                    </View>
+
+                                    <TouchableOpacity
+                                        style={styles.spfCancelButton}
+                                        onPress={() => setShowSpfModal(false)}
+                                    >
+                                        <Text style={styles.spfCancelText}>Cancel</Text>
+                                    </TouchableOpacity>
+                                </View>
+                            </TouchableWithoutFeedback>
+                        </View>
+                    </TouchableWithoutFeedback>
+                </Modal>
 
                 {/* 7. Safe Exposure Info Card */}
                 <View style={styles.exposureInfoCard}>
@@ -1108,52 +1380,102 @@ const getStyles = (colors, isDark) => StyleSheet.create({
         color: colors.text,
     },
 
-    // SPF Selector
-    spfSection: {
-        marginBottom: SPACING.md,
+    // SPF Modal (Fancy Look)
+    spfModalOverlay: {
+        flex: 1,
+        backgroundColor: 'rgba(0,0,0,0.6)', // Darker dim for focus
+        justifyContent: 'center',
+        alignItems: 'center',
+        padding: 20,
     },
-    spfSectionTitle: {
-        fontSize: 11,
-        fontWeight: '700',
-        color: colors.textSecondary,
-        letterSpacing: 1,
+    spfModalContent: {
+        backgroundColor: isDark ? '#1E1E1E' : '#FFFFFF',
+        borderRadius: 24,
+        padding: 24,
+        width: '100%',
+        maxWidth: 340,
+        ...SHADOWS.large,
+        elevation: 10,
+    },
+    spfModalHeader: {
+        marginBottom: 20,
+        alignItems: 'center',
+    },
+    spfModalTitle: {
+        fontSize: 20,
+        fontWeight: 'bold',
+        color: colors.text,
         marginBottom: 8,
     },
-    spfRow: {
+    spfModalSubtitle: {
+        fontSize: 13,
+        color: colors.textSecondary,
+        textAlign: 'center',
+        lineHeight: 18,
+    },
+    spfOptionList: {
+        backgroundColor: isDark ? '#2C2C2E' : '#F9F9F9',
+        borderRadius: 16,
+        overflow: 'hidden',
+        borderWidth: 1,
+        borderColor: isDark ? '#333' : '#F0F0F0',
+    },
+    spfOptionRow: {
         flexDirection: 'row',
-        gap: 8,
-    },
-    spfChip: {
-        flex: 1,
-        backgroundColor: isDark ? colors.cardBackground : '#FFFFFF',
-        borderRadius: 10,
-        paddingVertical: 10,
         alignItems: 'center',
-        justifyContent: 'center',
-        ...SHADOWS.small,
-        borderWidth: isDark ? 1 : 0,
-        borderColor: isDark ? colors.border : 'transparent',
+        justifyContent: 'space-between',
+        paddingVertical: 16,
+        paddingHorizontal: 20,
+        backgroundColor: 'transparent',
     },
-    spfChipActive: {
-        borderWidth: 2,
-        borderColor: '#FF6F00',
-        backgroundColor: isDark ? '#2A1A00' : '#FFF3E0',
+    spfOptionRowSelected: {
+        backgroundColor: isDark ? '#3A2E1E' : '#FFF8E1',
     },
-    spfChipText: {
-        fontSize: 12,
+    spfOptionBorder: {
+        borderBottomWidth: 1,
+        borderBottomColor: isDark ? '#333' : '#EEEEEE',
+    },
+    spfOptionTextContainer: {
+        flex: 1,
+    },
+    spfOptionLabel: {
+        fontSize: 16,
         fontWeight: '600',
         color: colors.text,
+        marginBottom: 4,
     },
-    spfChipTextActive: {
-        color: '#FF6F00',
-        fontWeight: 'bold',
-    },
-    spfHint: {
-        fontSize: 10,
+    spfOptionDesc: {
+        fontSize: 12,
         color: colors.textSecondary,
-        marginTop: 6,
-        textAlign: 'center',
-        fontStyle: 'italic',
+    },
+    radioButton: {
+        width: 20,
+        height: 20,
+        borderRadius: 10,
+        borderWidth: 2,
+        borderColor: colors.textSecondary,
+        alignItems: 'center',
+        justifyContent: 'center',
+        marginLeft: 16,
+    },
+    radioButtonSelected: {
+        borderColor: colors.primary,
+    },
+    radioButtonInner: {
+        width: 10,
+        height: 10,
+        borderRadius: 5,
+        backgroundColor: colors.primary,
+    },
+    spfCancelButton: {
+        marginTop: 20,
+        alignItems: 'center',
+        paddingVertical: 12,
+    },
+    spfCancelText: {
+        fontSize: 16,
+        fontWeight: '600',
+        color: colors.primary,
     },
 
     // Sunscreen Reapply Banner

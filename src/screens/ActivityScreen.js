@@ -37,8 +37,12 @@ export default function ActivityScreen() {
 
     useFocusEffect(
         React.useCallback(() => {
-            if (user) loadData();
-        }, [user, userProfile])
+            if (user) {
+                // Small delay to ensure Firestore writes from stopTimer have settled
+                const timer = setTimeout(() => loadData(), 500);
+                return () => clearTimeout(timer);
+            }
+        }, [user])
     );
 
     const loadData = async () => {
@@ -81,7 +85,8 @@ export default function ActivityScreen() {
                     tScore += sd.score;
                 }
             });
-            setTodayScore(Math.round(tScore));
+            // Cap at 100 — completed sessions save 100
+            setTodayScore(Math.min(Math.round(tScore), 100));
             setTotalSessions(logs.length);
 
             // --- Achievements ---

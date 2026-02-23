@@ -1,7 +1,7 @@
 // Firebase Configuration for SUNTIME App
 import { initializeApp } from 'firebase/app';
 import { initializeAuth, getReactNativePersistence } from 'firebase/auth';
-import { getFirestore, initializeFirestore } from 'firebase/firestore';
+import { getFirestore, initializeFirestore, persistentLocalCache } from 'firebase/firestore';
 import { getStorage } from 'firebase/storage';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
@@ -34,9 +34,10 @@ try {
             persistence: getReactNativePersistence(AsyncStorage)
         });
 
-        // Initialize Firestore with long polling
+        // Initialize Firestore with long polling AND persistence
         db = initializeFirestore(app, {
             experimentalForceLongPolling: true,
+            localCache: persistentLocalCache()
         });
     } else {
         app = getApp();
@@ -44,13 +45,10 @@ try {
         db = getFirestore(app);
     }
 
-    // Initialize Storage (safe to call multiple times or try/catch)
+    // Initialize Storage
     try {
         storage = getStorage(app);
     } catch (e) {
-        // If it fails, it might be because it's already initialized or config issue
-        // We can try to get the existing instance if possible, but getStorage usually returns the instance
-        // console.warn('Storage init warning:', e);
         storage = getStorage(app);
     }
 

@@ -49,11 +49,18 @@ export default function SetupStep5Disclaimer({ navigation }) {
 
             // CRITICAL: Save setupCompleted: true to Firestore
             if (user) {
-                const result = await markSetupCompleted(user.uid);
+                // Pass fallback data in case profile is missing
+                const fallbackData = {
+                    email: user.email,
+                    displayName: user.displayName || user.email?.split('@')[0] || 'User',
+                    photoURL: user.photoURL || null
+                };
+
+                const result = await markSetupCompleted(user.uid, fallbackData);
                 console.log('Firestore setupCompleted result:', result);
 
                 if (!result.success) {
-                    throw new Error('Failed to save setup status to cloud.');
+                    throw new Error(`Failed to save setup status to cloud: ${result.error || 'Unknown error'}`);
                 }
 
                 // Double check it saved

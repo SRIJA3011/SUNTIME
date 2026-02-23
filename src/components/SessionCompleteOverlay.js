@@ -15,7 +15,7 @@ import Animated, {
     runOnJS
 } from 'react-native-reanimated';
 import { LinearGradient } from 'expo-linear-gradient';
-import { Sun, Sparkles, CheckCircle2, RotateCcw } from 'lucide-react-native';
+import { Sun, Sparkles, CheckCircle2, ShieldCheck } from 'lucide-react-native';
 import { SPACING, TYPOGRAPHY, BORDER_RADIUS, SHADOWS, moderateScale, GRADIENTS, GLASS } from '../constants/theme';
 
 const { width, height } = Dimensions.get('window');
@@ -234,29 +234,27 @@ export default function SessionCompleteOverlay({
                         </Text>
                     </View>
 
-                    {/* Start New Session Button */}
+                    {/* Done for Today Button */}
                     <Animated.View style={[styles.buttonWrapper, buttonStyle]}>
                         <TouchableOpacity
-                            onPress={onStartNew}
+                            onPress={onDismiss}
                             activeOpacity={0.85}
                             style={styles.buttonShadow}
                         >
                             <LinearGradient
-                                colors={['#FF9800', '#FF6F00', '#E65100']}
+                                colors={['#4CAF50', '#388E3C', '#2E7D32']}
                                 style={styles.button}
                                 start={{ x: 0, y: 0 }}
                                 end={{ x: 1, y: 0 }}
                             >
-                                <RotateCcw size={20} color="#FFF" style={{ marginRight: 8 }} />
-                                <Text style={styles.buttonText}>Start New Session</Text>
+                                <ShieldCheck size={20} color="#FFF" style={{ marginRight: 8 }} />
+                                <Text style={styles.buttonText}>Done for Today ✓</Text>
                             </LinearGradient>
                         </TouchableOpacity>
                     </Animated.View>
 
-                    {/* Dismiss hint */}
-                    <TouchableOpacity onPress={onDismiss} style={styles.dismissButton}>
-                        <Text style={styles.dismissText}>Dismiss</Text>
-                    </TouchableOpacity>
+                    {/* Safety reminder */}
+                    <Text style={styles.dismissText}>Stay protected until tomorrow ☀️</Text>
                 </LinearGradient>
             </Animated.View>
         </Animated.View>

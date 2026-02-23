@@ -46,6 +46,7 @@ export default function ProfileScreen({ navigation }) {
     const [profileImage, setProfileImageState] = useState(null);
     const [skinType, setSkinType] = useState(null);
     const [manualUV, setManualUVState] = useState(null);
+    const [tempUVMode, setTempUVMode] = useState('gps'); // 'gps' | 'manual' for modal UI
     const [vitaminDLevel, setVitaminDLevel] = useState(null); // New State
 
     // Stats
@@ -476,7 +477,11 @@ export default function ProfileScreen({ navigation }) {
                         icon={Sun}
                         label="UV Preference"
                         value={manualUV ? `Fixed: ${manualUV}` : 'Auto (GPS)'}
-                        onPress={() => setIsUVModalVisible(true)}
+                        onPress={() => {
+                            setTempUVMode(manualUV ? 'manual' : 'gps');
+                            setUVInputValue(manualUV ? String(manualUV) : '');
+                            setIsUVModalVisible(true);
+                        }}
                     />
                     <View style={styles.dividerH} />
                     <ProfileAction
@@ -539,68 +544,98 @@ export default function ProfileScreen({ navigation }) {
                 <TouchableWithoutFeedback onPress={() => setIsUVModalVisible(false)}>
                     <View style={styles.modalOverlay}>
                         <TouchableWithoutFeedback onPress={Keyboard.dismiss}>
-                            <View style={styles.modalContent}>
-                                <Text style={styles.modalTitle}>UV Data Source</Text>
-                                <Text style={[styles.modalSubtitle, { marginBottom: SPACING.lg }]}>
-                                    Choose how to get UV Index data
-                                </Text>
-
-                                {/* GPS Option */}
-                                <TouchableOpacity
-                                    style={[
-                                        styles.uvOptionCard,
-                                        !manualUV && styles.uvOptionCardActive
-                                    ]}
-                                    onPress={handleUseGPS}
-                                >
-                                    <View style={styles.uvOptionIcon}>
-                                        <MapPin size={24} color={colors.primary} />
-                                    </View>
-                                    <View style={styles.uvOptionText}>
-                                        <Text style={styles.uvOptionTitle}>Use GPS (Automatic)</Text>
-                                        <Text style={styles.uvOptionDesc}>Fetch UV from weather API</Text>
-                                    </View>
-                                    {!manualUV && <Text style={styles.uvCheck}>✓</Text>}
-                                </TouchableOpacity>
-
-                                {/* Manual Option */}
-                                {/* Manual Option */}
-                                <View style={[styles.uvOptionCard, styles.uvManualContainer]}>
-                                    <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: SPACING.md }}>
-                                        <View style={styles.uvOptionIcon}>
-                                            <Edit3 size={24} color={colors.primary} />
-                                        </View>
-                                        <View style={styles.uvOptionText}>
-                                            <Text style={styles.uvOptionTitle}>Manual Input</Text>
-                                            <Text style={styles.uvOptionDesc}>Set a fixed UV value (0-15)</Text>
-                                        </View>
-                                    </View>
-
-                                    <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-                                        <TextInput
-                                            style={[styles.uvInput, { flex: 1, textAlign: 'center' }]}
-                                            value={uvInputValue}
-                                            onChangeText={setUVInputValue}
-                                            placeholder="0"
-                                            placeholderTextColor={colors.textSecondary}
-                                            keyboardType="numeric"
-                                            maxLength={4}
-                                        />
-                                        <Text style={{ marginHorizontal: 12, color: colors.textSecondary, fontWeight: '600' }}>UV Index</Text>
-                                        <StandardButton
-                                            title="Set"
-                                            onPress={handleSaveManualUV}
-                                            style={{ minWidth: 80 }}
-                                        />
-                                    </View>
+                            <View style={[styles.modalContent, { maxWidth: 340 }]}>
+                                <View style={styles.modalHeader}>
+                                    <Text style={styles.modalTitle}>UV Data Source</Text>
+                                    <Text style={styles.modalSubtitle}>
+                                        How should we track local UV levels?
+                                    </Text>
                                 </View>
 
+                                {/* Option 1: GPS (Auto) */}
+                                <TouchableOpacity
+                                    style={[styles.optionRow, tempUVMode === 'gps' && styles.optionRowSelected]}
+                                    onPress={() => setTempUVMode('gps')}
+                                >
+                                    <View style={[styles.optionIcon, tempUVMode === 'gps' && { backgroundColor: colors.primary + '20' }]}>
+                                        <MapPin size={22} color={tempUVMode === 'gps' ? colors.primary : colors.textSecondary} />
+                                    </View>
+                                    <View style={styles.optionText}>
+                                        <Text style={[styles.optionTitle, tempUVMode === 'gps' && { color: colors.primary }]}>Use GPS Location</Text>
+                                        <Text style={styles.optionDesc}>Automatic & Recommended</Text>
+                                    </View>
+                                    {tempUVMode === 'gps' && (
+                                        <View style={styles.radioButtonSelected}>
+                                            <View style={styles.radioButtonInner} />
+                                        </View>
+                                    )}
+                                    {tempUVMode !== 'gps' && <View style={styles.radioButton} />}
+                                </TouchableOpacity>
+
+                                <View style={styles.divider} />
+
+                                {/* Option 2: Manual */}
+                                {/* Option 2: Manual */}
+                                <TouchableOpacity
+                                    style={[styles.optionRow, tempUVMode === 'manual' && styles.optionRowSelected, { alignItems: 'flex-start' }]}
+                                    onPress={() => setTempUVMode('manual')}
+                                    activeOpacity={0.9}
+                                >
+                                    <View style={[styles.optionIcon, tempUVMode === 'manual' && { backgroundColor: colors.primary + '20' }]}>
+                                        <Edit3 size={22} color={tempUVMode === 'manual' ? colors.primary : colors.textSecondary} />
+                                    </View>
+                                    <View style={{ flex: 1 }}>
+                                        <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: tempUVMode === 'manual' ? 12 : 0, minHeight: 40 }}>
+                                            <View style={styles.optionText}>
+                                                <Text style={[styles.optionTitle, tempUVMode === 'manual' && { color: colors.primary }]}>Manual Input</Text>
+                                                <Text style={styles.optionDesc}>Set a fixed UV index (0-15)</Text>
+                                            </View>
+                                        </View>
+
+                                        {/* Input Field (Visible if manual is selected) */}
+                                        {tempUVMode === 'manual' && (
+                                            <View style={styles.manualInputContainer}>
+                                                <TextInput
+                                                    style={styles.manualInput}
+                                                    value={uvInputValue}
+                                                    onChangeText={setUVInputValue}
+                                                    placeholder="Enter UV (0-15)"
+                                                    placeholderTextColor={colors.textSecondary}
+                                                    keyboardType="numeric"
+                                                    maxLength={4}
+                                                />
+                                            </View>
+                                        )}
+                                    </View>
+
+                                    {/* Radio Button for Manual */}
+                                    {tempUVMode === 'manual' && (
+                                        <View style={[styles.radioButtonSelected, { marginTop: 10 }]}>
+                                            <View style={styles.radioButtonInner} />
+                                        </View>
+                                    )}
+                                    {tempUVMode !== 'manual' && <View style={[styles.radioButton, { marginTop: 10 }]} />}
+                                </TouchableOpacity>
+
                                 <StandardButton
-                                    title="Close"
-                                    onPress={() => setIsUVModalVisible(false)}
-                                    variant="ghost"
-                                    style={{ marginTop: SPACING.md }}
+                                    title="Save Preference"
+                                    onPress={() => {
+                                        if (tempUVMode === 'gps') {
+                                            handleUseGPS();
+                                        } else {
+                                            handleSaveManualUV();
+                                        }
+                                    }}
+                                    style={{ marginTop: 16 }}
                                 />
+
+                                <TouchableOpacity
+                                    style={styles.cancelButton}
+                                    onPress={() => setIsUVModalVisible(false)}
+                                >
+                                    <Text style={styles.cancelText}>Cancel</Text>
+                                </TouchableOpacity>
+
                             </View>
                         </TouchableWithoutFeedback>
                     </View>
@@ -997,64 +1032,126 @@ const getStyles = (colors, isDark) => StyleSheet.create({
         padding: SPACING.md,
         backgroundColor: colors.background,
         borderRadius: BORDER_RADIUS.lg,
-        borderWidth: 2,
+        borderWidth: 1,
         borderColor: colors.border,
-        marginBottom: SPACING.md,
+        marginBottom: 0,
     },
     uvOptionCardActive: {
         borderColor: colors.primary,
         backgroundColor: colors.primary + '10',
     },
-    uvManualContainer: {
-        flexDirection: 'column',
-        alignItems: 'stretch',
-    },
-    uvOptionRow: {
+    // Premium Option Row Styles
+    optionRow: {
         flexDirection: 'row',
         alignItems: 'center',
+        paddingVertical: 16,
+        paddingHorizontal: 16,
+        borderRadius: 16,
+        marginVertical: 4,
+        backgroundColor: colors.cardBackground,
+        borderWidth: 1,
+        borderColor: 'transparent',
     },
-    uvOptionIcon: {
-        width: 44,
-        height: 44,
-        borderRadius: 22,
-        backgroundColor: colors.primary + '15',
+    optionRowSelected: {
+        backgroundColor: colors.primary + '08', // Very subtle tint
+        borderColor: colors.primary + '30',
+    },
+    optionIcon: {
+        width: 36,
+        height: 36,
+        borderRadius: 18,
+        backgroundColor: colors.background,
         justifyContent: 'center',
         alignItems: 'center',
-        marginRight: SPACING.md,
+        marginRight: 12,
     },
-    uvOptionText: {
+    optionText: {
         flex: 1,
+        justifyContent: 'center',
     },
-    uvOptionTitle: {
-        ...TYPOGRAPHY.subheading,
+    optionTitle: {
+        fontSize: 16,
         fontWeight: '600',
         color: colors.text,
         marginBottom: 2,
     },
-    uvOptionDesc: {
-        ...TYPOGRAPHY.caption,
+    optionDesc: {
+        fontSize: 12,
         color: colors.textSecondary,
     },
-    uvCheck: {
-        fontSize: 20,
-        color: colors.primary,
-        fontWeight: 'bold',
+    radioButton: {
+        width: 20,
+        height: 20,
+        borderRadius: 10,
+        borderWidth: 2,
+        borderColor: colors.textSecondary,
+        marginLeft: 12,
     },
-    uvInputRow: {
+    radioButtonSelected: {
+        width: 20,
+        height: 20,
+        borderRadius: 10,
+        borderWidth: 2,
+        borderColor: colors.primary,
+        marginLeft: 12,
+        alignItems: 'center',
+        justifyContent: 'center',
+    },
+    radioButtonInner: {
+        width: 10,
+        height: 10,
+        borderRadius: 5,
+        backgroundColor: colors.primary,
+    },
+    manualInputContainer: {
         flexDirection: 'row',
         alignItems: 'center',
-        marginTop: SPACING.md,
+        marginTop: 8,
+        gap: 8,
     },
-    uvInput: {
+    manualInput: {
         flex: 1,
-        backgroundColor: colors.cardBackground,
-        padding: SPACING.md,
-        borderRadius: BORDER_RADIUS.md,
-        color: colors.text,
+        height: 40,
+        backgroundColor: colors.background,
+        borderRadius: 8,
         borderWidth: 1,
-        borderColor: colors.primary,
-        fontSize: moderateScale(16),
-        textAlign: 'center',
+        borderColor: colors.border,
+        paddingHorizontal: 12,
+        color: colors.text,
+        fontSize: 14,
+    },
+    setBtn: {
+        backgroundColor: colors.primary,
+        paddingHorizontal: 16,
+        height: 40,
+        borderRadius: 8,
+        justifyContent: 'center',
+        alignItems: 'center',
+    },
+    setBtnText: {
+        color: '#FFF',
+        fontWeight: '600',
+        fontSize: 14,
+    },
+    cancelButton: {
+        marginTop: 16,
+        alignItems: 'center',
+        paddingVertical: 12,
+    },
+    cancelText: {
+        fontSize: 16,
+        fontWeight: '600',
+        color: colors.primary,
+    },
+    modalHeader: {
+        marginBottom: 16,
+        alignItems: 'center',
+    },
+    divider: {
+        height: 1,
+        backgroundColor: colors.border,
+        marginVertical: 4,
+        opacity: 0.5,
     },
     // Photo Upload Modal Styles
     photoModalContent: {

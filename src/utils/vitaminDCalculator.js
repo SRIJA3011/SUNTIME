@@ -49,8 +49,9 @@ export const getVitDMinutesNeeded = (uvIndex, skinType) => {
     const uvFactor = 3 / Math.max(uvIndex, 1);
     const adjustedMinutes = Math.round(baseMinutes * uvFactor);
 
-    // Clamp between 5 and 60 minutes
-    const minutesNeeded = Math.max(5, Math.min(60, adjustedMinutes));
+    // Clamp between 2 and 60 minutes
+    // Floor of 2 min ensures high UV still shows meaningful (but short) time
+    const minutesNeeded = Math.max(2, Math.min(60, adjustedMinutes));
 
     return {
         minutesNeeded,
@@ -135,4 +136,22 @@ export const estimateWeeklyVitD = (weeklyData, skinType) => {
         weeklyGoalIU,
         percentOfGoal: Math.min(100, Math.round((weeklyIU / weeklyGoalIU) * 100)),
     };
+};
+
+/**
+ * Calculate Vitamin D IU produced in a single session.
+ * Uses the same IU rates as estimateWeeklyVitD for consistency.
+ * @param {number} durationMinutes - Session duration in minutes
+ * @param {number} uvIndex - UV index during session
+ * @param {number} skinType - Fitzpatrick skin type (1-6)
+ * @returns {number} Estimated IU produced
+ */
+export const calculateSessionIU = (durationMinutes, uvIndex, skinType) => {
+    // Same IU production rates as estimateWeeklyVitD
+    const iuPerMinAtUV3 = { 1: 100, 2: 77, 3: 56, 4: 40, 5: 29, 6: 22 };
+    const baseRate = iuPerMinAtUV3[skinType] || 56;
+    const uvFactor = (uvIndex || 3) / 3;
+    // Diminishing returns after ~30 min
+    const effectiveMinutes = Math.min(durationMinutes, 30);
+    return Math.round(effectiveMinutes * baseRate * uvFactor);
 };
